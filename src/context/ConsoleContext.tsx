@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { OminiXApiClient, type StreamHandle } from '../api/client';
+import { useI18n } from '../i18n';
 import {
   createInitialSimulatedState,
   renderSimulatedPrometheus,
@@ -323,6 +324,7 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
   apiClient: injectedClient,
   disableTick = false,
 }) => {
+  const { t } = useI18n();
   const defaultMode: ConsoleMode =
     initialMode ?? (import.meta.env.VITE_OMINIX_DEFAULT_MODE === 'live' ? 'live' : 'demo');
 
@@ -610,18 +612,19 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
         updateSimState(res.state);
         pushToast(
           'success',
-          cordoned ? `Cordoned ${nodeId}` : `Uncordoned ${nodeId}`,
-          cordoned
-            ? 'New traffic and elastic placements suspended.'
-            : 'Node restored to Ready scheduling pool.',
+          cordoned ? t('toast.cordoned', { node: nodeId }) : t('toast.uncordoned', { node: nodeId }),
+          cordoned ? t('toast.cordoned_detail') : t('toast.uncordoned_detail'),
         );
         return;
       }
       await client.cordonNode(nodeId, cordoned);
-      pushToast('success', cordoned ? `Cordoned ${nodeId}` : `Uncordoned ${nodeId}`);
+      pushToast(
+        'success',
+        cordoned ? t('toast.cordoned', { node: nodeId }) : t('toast.uncordoned', { node: nodeId }),
+      );
       await refreshLive();
     },
-    [mode, client, refreshLive, pushToast, updateSimState],
+    [mode, client, refreshLive, pushToast, updateSimState, t],
   );
 
   const drainNode = useCallback(
@@ -631,20 +634,20 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
         updateSimState(res.state);
         pushToast(
           'warning',
-          `Draining ${nodeId}`,
-          `Evicted ${res.response.evicted_replicas?.length ?? 0} worker(s).`,
+          t('toast.draining', { node: nodeId }),
+          t('toast.draining_detail', { count: res.response.evicted_replicas?.length ?? 0 }),
         );
         return;
       }
       const res = await client.drainNode(nodeId, force);
       pushToast(
         'warning',
-        `Draining ${nodeId}`,
-        `Evicted ${res.evicted_replicas?.length ?? 0} worker(s).`,
+        t('toast.draining', { node: nodeId }),
+        t('toast.draining_detail', { count: res.evicted_replicas?.length ?? 0 }),
       );
       await refreshLive();
     },
-    [mode, client, refreshLive, pushToast, updateSimState],
+    [mode, client, refreshLive, pushToast, updateSimState, t],
   );
 
   const leaveNode = useCallback(
@@ -652,14 +655,14 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
       if (mode === 'demo') {
         const res = simLeaveNode(simStateRef.current, nodeId, reason);
         updateSimState(res.state);
-        pushToast('warning', `Node ${nodeId} left cluster`, 'Topology epoch incremented.');
+        pushToast('warning', t('toast.left', { node: nodeId }), t('toast.left_detail'));
         return;
       }
       await client.leaveNode(nodeId, reason);
-      pushToast('warning', `Node ${nodeId} left cluster`);
+      pushToast('warning', t('toast.left', { node: nodeId }));
       await refreshLive();
     },
-    [mode, client, refreshLive, pushToast, updateSimState],
+    [mode, client, refreshLive, pushToast, updateSimState, t],
   );
 
   const loadModel = useCallback(
@@ -669,20 +672,20 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
         updateSimState(res.state);
         pushToast(
           'success',
-          `Loaded ${params.model}`,
-          `Placement ready on ${res.response.node_id ?? 'auto'}.`,
+          t('toast.loaded', { model: params.model }),
+          t('toast.loaded_detail', { node: res.response.node_id ?? 'auto' }),
         );
         return;
       }
       const res = await client.loadModel(params);
       pushToast(
         'success',
-        `Load triggered: ${params.model}`,
-        `Status: ${res.state ?? res.status ?? 'ok'}`,
+        t('toast.loaded', { model: params.model }),
+        `${res.state ?? res.status ?? 'ok'}`,
       );
       await refreshLive();
     },
-    [mode, client, refreshLive, pushToast, updateSimState],
+    [mode, client, refreshLive, pushToast, updateSimState, t],
   );
 
   const unloadModel = useCallback(
@@ -690,32 +693,28 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
       if (mode === 'demo') {
         const res = simUnloadModel(simStateRef.current, params.model, params.node_id, params.force);
         updateSimState(res.state);
-        pushToast(
-          'info',
-          `Unloaded ${params.model}`,
-          params.node_id ? `Reclaimed memory on ${params.node_id}.` : 'Reclaimed cluster memory.',
-        );
+        pushToast('info', t('toast.unloaded', { model: params.model }), t('toast.unloaded_detail'));
         return;
       }
       await client.unloadModel(params);
-      pushToast('info', `Unloaded ${params.model}`);
+      pushToast('info', t('toast.unloaded', { model: params.model }));
       await refreshLive();
     },
-    [mode, client, refreshLive, pushToast, updateSimState],
+    [mode, client, refreshLive, pushToast, updateSimState, t],
   );
 
   const resolveIncident = useCallback(
     async (incidentId: string, note?: string) => {
       if (mode === 'demo') {
         updateSimState(simResolveIncident(simStateRef.current, incidentId, note));
-        pushToast('success', `Incident ${incidentId} resolved`);
+        pushToast('success', t('toast.incident_resolved', { id: incidentId }));
         return;
       }
       await client.resolveIncident(incidentId, note);
-      pushToast('success', `Incident ${incidentId} resolved`);
+      pushToast('success', t('toast.incident_resolved', { id: incidentId }));
       await refreshLive();
     },
-    [mode, client, refreshLive, pushToast, updateSimState],
+    [mode, client, refreshLive, pushToast, updateSimState, t],
   );
 
   const decideApproval = useCallback(
@@ -725,21 +724,21 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
         updateSimState(res.state);
         pushToast(
           approve ? 'success' : 'info',
-          approve ? `Approved & executed ${approvalId}` : `Rejected ${approvalId}`,
-          approve ? 'Audit entry recorded.' : 'Ticket closed without mutation.',
+          approve ? t('toast.approved', { id: approvalId }) : t('toast.rejected', { id: approvalId }),
+          approve ? t('toast.approved_detail') : t('toast.rejected_detail'),
         );
         return;
       }
       if (approve) {
         await client.approveTicket(approvalId, decidedBy);
-        pushToast('success', `Approved & executed ${approvalId}`);
+        pushToast('success', t('toast.approved', { id: approvalId }));
       } else {
         await client.rejectTicket(approvalId, decidedBy);
-        pushToast('info', `Rejected ${approvalId}`);
+        pushToast('info', t('toast.rejected', { id: approvalId }));
       }
       await refreshLive();
     },
-    [mode, client, refreshLive, pushToast, updateSimState],
+    [mode, client, refreshLive, pushToast, updateSimState, t],
   );
 
   const executeTool = useCallback(
@@ -749,21 +748,21 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
         updateSimState(r.state);
         pushToast(
           r.result.status === 'approval_required' ? 'warning' : 'success',
-          `${req.dry_run ? 'Dry-run' : 'Tool'}: ${req.tool}`,
-          `Status: ${r.result.status} (${r.result.audit_id})`,
+          `${req.dry_run ? t('aiops.dry_run_tag') : 'Tool'}: ${req.tool}`,
+          `${r.result.status} (${r.result.audit_id})`,
         );
         return r.result;
       }
       const res = await client.executeTool(req);
       pushToast(
         res.status === 'approval_required' ? 'warning' : 'success',
-        `${req.dry_run ? 'Dry-run' : 'Tool'}: ${req.tool}`,
-        `Status: ${res.status}`,
+        `${req.dry_run ? t('aiops.dry_run_tag') : 'Tool'}: ${req.tool}`,
+        res.status,
       );
       await refreshLive();
       return res;
     },
-    [mode, client, refreshLive, pushToast, updateSimState],
+    [mode, client, refreshLive, pushToast, updateSimState, t],
   );
 
   const runOpsCycle = useCallback(async (): Promise<OpsLoopCycleReport> => {
@@ -772,8 +771,8 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
       updateSimState(r.state);
       pushToast(
         'info',
-        'OpsLoop cycle completed',
-        `${r.report.anomalies_detected} anomaly(s) analyzed via octos.`,
+        t('toast.cycle_done'),
+        t('toast.cycle_detail', { count: r.report.anomalies_detected }),
       );
       return r.report;
     }
@@ -781,12 +780,12 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
     setLiveLastCycle(report);
     pushToast(
       'info',
-      'OpsLoop cycle completed',
-      `${report.anomalies_detected} anomaly(s) analyzed.`,
+      t('toast.cycle_done'),
+      t('toast.cycle_detail', { count: report.anomalies_detected }),
     );
     await refreshLive();
     return report;
-  }, [mode, client, refreshLive, pushToast, updateSimState]);
+  }, [mode, client, refreshLive, pushToast, updateSimState, t]);
 
   const chatOps = useCallback(
     async (req: OpsAgentRequest): Promise<OpsAgentResponse> => {

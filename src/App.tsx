@@ -5,12 +5,15 @@ import {
   Database,
   FileCode2,
   Layers,
+  Moon,
   Network,
   RefreshCw,
   Settings,
+  Sun,
   X,
 } from 'lucide-react';
 import { ConsoleProvider, useConsole } from './context/ConsoleContext';
+import { I18nProvider, useI18n, type TranslationKey } from './i18n';
 import { MetricsDrawer } from './components/MetricsDrawer';
 import { OverviewTopologyView } from './views/OverviewTopologyView';
 import { ModelsResidencyView } from './views/ModelsResidencyView';
@@ -21,19 +24,20 @@ import type { ConsoleTab } from './types/ominix';
 
 const NAV_ITEMS: Array<{
   id: ConsoleTab;
-  label: string;
+  labelKey: TranslationKey;
   icon: React.FC<{ size?: number }>;
 }> = [
-  { id: 'topology', label: 'Topology', icon: Network },
-  { id: 'models', label: 'Models', icon: Layers },
-  { id: 'kdn', label: 'KDN', icon: Database },
-  { id: 'telemetry', label: 'Telemetry', icon: Activity },
-  { id: 'aiops', label: 'AIOps', icon: Bot },
+  { id: 'topology', labelKey: 'nav.topology', icon: Network },
+  { id: 'models', labelKey: 'nav.models', icon: Layers },
+  { id: 'kdn', labelKey: 'nav.kdn', icon: Database },
+  { id: 'telemetry', labelKey: 'nav.telemetry', icon: Activity },
+  { id: 'aiops', labelKey: 'nav.aiops', icon: Bot },
 ];
 
 export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
   initialTab = 'topology',
 }) => {
+  const { locale, setLocale, theme, toggleTheme, t } = useI18n();
   const {
     mode,
     setMode,
@@ -66,27 +70,27 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
   const healthStatus = () => {
     if (mode === 'demo') {
       return {
-        label: `Demo · ${readyNodes}/${totalNodes} Ready`,
+        label: t('status.demo_ready', { ready: readyNodes, total: totalNodes }),
         tone: 'violet' as const,
       };
     }
     if (connectionState === 'offline') {
-      return { label: 'Live · Offline', tone: 'rose' as const };
+      return { label: t('status.live_offline'), tone: 'rose' as const };
     }
     if (connectionState === 'connecting') {
-      return { label: 'Live · Connecting', tone: 'amber' as const };
+      return { label: t('status.live_connecting'), tone: 'amber' as const };
     }
     const transportTag =
       connectionState === 'connected_sse'
         ? 'SSE'
         : connectionState === 'connected_ws'
           ? 'WS'
-          : 'Live';
+          : t('mode.live');
     return {
       label:
         totalNodes > 0
-          ? `${transportTag} · ${readyNodes}/${totalNodes} Ready`
-          : `${transportTag} · Connected`,
+          ? t('status.live_ready', { transport: transportTag, ready: readyNodes, total: totalNodes })
+          : t('status.live_connected', { transport: transportTag }),
       tone: 'emerald' as const,
     };
   };
@@ -121,18 +125,18 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
             >
               <polygon
                 points="12,2 21,7 21,17 12,22 3,17 3,7"
-                stroke="#22d3ee"
+                stroke="var(--accent-cyan)"
                 strokeWidth="1.7"
-                fill="rgba(34,211,238,0.1)"
+                fill="var(--badge-cyan-bg)"
               />
-              <circle cx="12" cy="12" r="3" fill="#22d3ee" />
+              <circle cx="12" cy="12" r="3" fill="var(--accent-cyan)" />
             </svg>
             <span className="brand-wordmark">OminiX</span>
           </div>
 
           <span className="topbar-divider" aria-hidden="true" />
 
-          <nav className="pill-nav" aria-label="Console Navigation">
+          <nav className="pill-nav" aria-label={t('nav.aria')}>
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const showAlert = item.id === 'aiops' && aiopsAlertCount > 0;
@@ -145,7 +149,7 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
                   onClick={() => setActiveTab(item.id)}
                 >
                   <Icon size={14} />
-                  <span>{item.label}</span>
+                  <span>{t(item.labelKey)}</span>
                   {showAlert && <span className="pill-tab-count mono">{aiopsAlertCount}</span>}
                 </button>
               );
@@ -157,7 +161,7 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
           <button
             type="button"
             className={`health-pill health-${status.tone} mono`}
-            title="Configure OminiX-API v2 endpoint & credentials"
+            title={t('topbar.endpoint_title')}
             onClick={() => {
               setDraftUrl(apiBaseUrl);
               setDraftKey(apiKey);
@@ -168,28 +172,59 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
             <span>{status.label}</span>
           </button>
 
-          <div className="seg-toggle" role="group" aria-label="Data Source Mode">
+          <div className="seg-toggle" role="group" aria-label={t('mode.group_aria')}>
             <button
               type="button"
               className={`seg-btn ${mode === 'live' ? 'active-live' : ''}`}
               onClick={() => setMode('live')}
             >
-              Live
+              {t('mode.live')}
             </button>
             <button
               type="button"
               className={`seg-btn ${mode === 'demo' ? 'active-demo' : ''}`}
               onClick={() => setMode('demo')}
             >
-              Demo
+              {t('mode.demo')}
             </button>
           </div>
+
+          {/* Bilingual 中文 / EN Pill Toggle */}
+          <div className="seg-toggle" role="group" aria-label={t('topbar.locale_switch')}>
+            <button
+              type="button"
+              className={`seg-btn ${locale === 'zh' ? 'active-neutral' : ''}`}
+              aria-pressed={locale === 'zh'}
+              onClick={() => setLocale('zh')}
+            >
+              中文
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${locale === 'en' ? 'active-neutral' : ''}`}
+              aria-pressed={locale === 'en'}
+              onClick={() => setLocale('en')}
+            >
+              EN
+            </button>
+          </div>
+
+          {/* Dark / Light Theme Toggle */}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label={theme === 'dark' ? t('topbar.theme_to_light') : t('topbar.theme_to_dark')}
+            title={theme === 'dark' ? t('topbar.theme_to_light') : t('topbar.theme_to_dark')}
+            onClick={toggleTheme}
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
 
           <button
             type="button"
             className="icon-btn"
-            aria-label="Prometheus metrics"
-            title="Inspect GET /metrics"
+            aria-label={t('topbar.metrics_aria')}
+            title={t('topbar.metrics_title')}
             onClick={() => setMetricsOpen(true)}
           >
             <FileCode2 size={15} />
@@ -198,8 +233,8 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
           <button
             type="button"
             className="icon-btn"
-            aria-label="Endpoint settings"
-            title="Connection settings"
+            aria-label={t('topbar.settings_aria')}
+            title={t('topbar.settings_title')}
             onClick={() => {
               setDraftUrl(apiBaseUrl);
               setDraftKey(apiKey);
@@ -212,8 +247,8 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
           <button
             type="button"
             className="icon-btn"
-            aria-label="Refresh telemetry"
-            title="Refresh snapshot"
+            aria-label={t('topbar.refresh_aria')}
+            title={t('topbar.refresh_title')}
             onClick={() => void refreshAll()}
           >
             <RefreshCw size={14} />
@@ -229,7 +264,9 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
             role="alert"
           >
             <span>
-              Live API unreachable ({apiBaseUrl || 'proxy /v1 → 127.0.0.1:8088'}):{' '}
+              {t('error.live_unreachable', {
+                target: apiBaseUrl || 'proxy /v1 → 127.0.0.1:8088',
+              })}{' '}
               <strong className="mono">{liveError}</strong>
             </span>
             <button
@@ -237,7 +274,7 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
               className="btn btn-sm btn-warning"
               onClick={() => setMode('demo')}
             >
-              Switch to Demo
+              {t('error.switch_demo')}
             </button>
           </div>
         )}
@@ -255,39 +292,39 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label="API Endpoint Configuration"
+          aria-label={t('settings.title')}
         >
           <form className="modal-card" onSubmit={handleSaveSettings}>
             <div className="modal-header">
               <div>
-                <h3>OminiX-API v2 Connection</h3>
+                <h3>{t('settings.title')}</h3>
                 <p className="muted-text">
-                  Leave Base URL blank to use Vite dev proxy (<span className="mono">/v1</span>)
+                  {t('settings.subtitle')} (<span className="mono">/v1</span>)
                 </p>
               </div>
               <button
                 type="button"
                 className="icon-btn"
                 onClick={() => setSettingsOpen(false)}
-                aria-label="Close settings"
+                aria-label={t('settings.close_aria')}
               >
                 <X size={16} />
               </button>
             </div>
 
             <label className="field-label">
-              OminiX-API Base URL (<span className="mono">VITE_OMINIX_API_URL</span>)
+              {t('settings.base_url')} (<span className="mono">VITE_OMINIX_API_URL</span>)
               <input
                 type="text"
                 className="input mono"
-                placeholder="http://127.0.0.1:8000 (or blank for proxy)"
+                placeholder={t('settings.url_placeholder')}
                 value={draftUrl}
                 onChange={(e) => setDraftUrl(e.target.value)}
               />
             </label>
 
             <label className="field-label">
-              Bearer API Key (optional, non-loopback)
+              {t('settings.api_key')}
               <input
                 type="password"
                 className="input mono"
@@ -303,10 +340,10 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
                 className="btn btn-ghost"
                 onClick={() => setSettingsOpen(false)}
               >
-                Cancel
+                {t('settings.cancel')}
               </button>
               <button type="submit" className="btn btn-primary">
-                Save Connection
+                {t('settings.save')}
               </button>
             </div>
           </form>
@@ -319,17 +356,17 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
       {/* Toast Notifications */}
       {toasts.length > 0 && (
         <div className="toast-stack" aria-live="polite">
-          {toasts.map((t) => (
-            <div key={t.id} className={`toast toast-${t.kind}`}>
+          {toasts.map((toast) => (
+            <div key={toast.id} className={`toast toast-${toast.kind}`}>
               <div>
-                <div style={{ fontWeight: 600, fontSize: 12.5 }}>{t.title}</div>
-                {t.detail && <div className="muted-text">{t.detail}</div>}
+                <div style={{ fontWeight: 600, fontSize: 12.5 }}>{toast.title}</div>
+                {toast.detail && <div className="muted-text">{toast.detail}</div>}
               </div>
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="Dismiss notification"
-                onClick={() => dismissToast(t.id)}
+                aria-label={t('toast.dismiss')}
+                onClick={() => dismissToast(toast.id)}
               >
                 <X size={13} />
               </button>
@@ -343,9 +380,11 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
 
 export const App: React.FC = () => {
   return (
-    <ConsoleProvider>
-      <ConsoleShell />
-    </ConsoleProvider>
+    <I18nProvider>
+      <ConsoleProvider>
+        <ConsoleShell />
+      </ConsoleProvider>
+    </I18nProvider>
   );
 };
 

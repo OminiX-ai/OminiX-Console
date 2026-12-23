@@ -1,41 +1,52 @@
 import React, { memo } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { Cloud } from 'lucide-react';
+import { useI18n } from '../../i18n';
 import type { OriginShieldFlowNode } from './types';
 
 export const OriginShieldNode: React.FC<NodeProps<OriginShieldFlowNode>> = memo(({ data }) => {
+  const { t } = useI18n();
   const { shield } = data;
   const active = shield.configured;
 
   return (
     <div
       className={`rf-shield-card ${active ? 'rf-shield-active' : 'rf-shield-standby'}`}
-      aria-label="L3 Origin Shield"
+      aria-label={t('topo.shield.active_title')}
     >
       <div className="rf-card-row-1">
         <div className="rf-card-title">
           <span className={`rf-status-dot ${active ? 'rf-dot-violet' : 'rf-dot-standby'}`} />
           <span className="rf-node-id" style={{ fontSize: 13 }}>
-            {active ? 'L3 Origin Shield' : 'L3 Shield · Standby'}
+            {active ? t('topo.shield.active_title') : t('topo.shield.standby_title')}
           </span>
         </div>
-        <Cloud size={13} color={active ? '#c4b5fd' : '#64748b'} />
+        <Cloud
+          size={13}
+          color={active ? 'var(--accent-violet)' : 'var(--text-muted)'}
+        />
       </div>
 
       {active ? (
         <div className="rf-shield-meta mono">
           <span>{shield.bucket}</span>
           <span>
-            {shield.stored_objects.toLocaleString()} chunks · {shield.stored_gb.toFixed(1)} GiB
+            {t('topo.shield.chunks', {
+              count: shield.stored_objects.toLocaleString(),
+              gb: shield.stored_gb.toFixed(1),
+            })}
           </span>
-          <span style={{ color: '#6ee7b7' }}>
-            {shield.wan_throughput_mbps} Mbps · {shield.dedup_ratio}× dedup
+          <span className="tone-emerald">
+            {t('topo.shield.dedup', {
+              mbps: shield.wan_throughput_mbps,
+              ratio: shield.dedup_ratio,
+            })}
           </span>
         </div>
       ) : (
         <div className="rf-shield-meta mono">
-          <span>Not configured</span>
-          <span style={{ color: 'var(--text-muted)' }}>0 objects · 0 Mbps (idle)</span>
+          <span>{t('topo.shield.not_configured')}</span>
+          <span style={{ color: 'var(--text-muted)' }}>{t('topo.shield.idle_meta')}</span>
         </div>
       )}
 

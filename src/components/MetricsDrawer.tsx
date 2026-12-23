@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { useConsole } from '../context/ConsoleContext';
+import { useI18n } from '../i18n';
 
 export interface MetricsDrawerProps {
   open: boolean;
@@ -9,6 +10,7 @@ export interface MetricsDrawerProps {
 
 export const MetricsDrawer: React.FC<MetricsDrawerProps> = ({ open, onClose }) => {
   const { fetchPrometheusMetrics } = useConsole();
+  const { t } = useI18n();
   const [content, setContent] = useState<string>('');
   const [loading, setLoading] = useState(false);
 
@@ -34,23 +36,41 @@ export const MetricsDrawer: React.FC<MetricsDrawerProps> = ({ open, onClose }) =
   if (!open) return null;
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Prometheus Metrics Exposition">
-      <div className="modal-card modal-wide">
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('metrics.title')}
+      onClick={onClose}
+    >
+      <div className="modal-card modal-wide" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h3>Prometheus Metrics Exposition (<span className="mono">GET /metrics</span>)</h3>
-            <p className="muted-text">Live OpenMetrics text/plain payload from OminiX-API v2 Telemetry Engine</p>
+            <h3>
+              {t('metrics.title')} (<span className="mono">GET /metrics</span>)
+            </h3>
+            <p className="muted-text">{t('metrics.subtitle')}</p>
           </div>
           <div className="row-actions">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void load()} disabled={loading}>
-              <RefreshCw size={14} /> Refresh
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              <RefreshCw size={14} /> {t('metrics.refresh')}
             </button>
-            <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} aria-label="Close metrics viewer">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onClose}
+              aria-label={t('metrics.close_aria')}
+            >
               <X size={16} />
             </button>
           </div>
         </div>
-        <pre className="code-block metrics-pre">{loading ? '# Loading /metrics...' : content}</pre>
+        <pre className="code-block metrics-pre">{loading ? t('metrics.loading') : content}</pre>
       </div>
     </div>
   );

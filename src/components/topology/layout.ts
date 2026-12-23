@@ -65,12 +65,26 @@ function formatLinkLabel(link: InterNodeLink): string {
   return `${formatBandwidth(link.bandwidth_gbps)} · ${link.rtt_ms}ms`;
 }
 
+export interface TopologyGraphLabels {
+  kdnOriginEdge: string;
+  standbyRate: (rate: string) => string;
+  shieldStandby: string;
+}
+
+const DEFAULT_LABELS: TopologyGraphLabels = {
+  kdnOriginEdge: 'KDN Origin→Edge',
+  standbyRate: (rate: string) => `Standby (${rate})`,
+  shieldStandby: 'L3 Shield · Standby',
+};
+
 export interface BuildTopologyGraphOptions {
   topology: TopologySnapshot;
   l3Shield: L3ShieldInfo;
   kdnTransferMbps: number;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
+  theme?: 'dark' | 'light';
+  labels?: TopologyGraphLabels;
 }
 
 /**
@@ -86,6 +100,8 @@ export function buildTopologyGraph({
   kdnTransferMbps,
   selectedNodeId,
   onSelectNode,
+  theme = 'dark',
+  labels = DEFAULT_LABELS,
 }: BuildTopologyGraphOptions): {
   nodes: TopologyFlowNode[];
   edges: TopologyFlowEdge[];
@@ -372,8 +388,8 @@ export function buildTopologyGraph({
         : '0 Mbps';
 
       const mainLabel = measured?.label
-        ? measured.label.replace(/10 GbE KDN Origin→Edge/i, 'KDN Origin→Edge')
-        : 'KDN Origin→Edge';
+        ? measured.label.replace(/10 GbE KDN Origin→Edge/i, labels.kdnOriginEdge)
+        : labels.kdnOriginEdge;
 
       edges.push({
         id: `kdn-${src.id}-${src.targetId}`,
@@ -384,13 +400,20 @@ export function buildTopologyGraph({
         type: 'fabricEdge',
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          color: isActiveKdn ? '#10b981' : '#a78bfa',
+          color:
+            theme === 'light'
+              ? isActiveKdn
+                ? '#059669'
+                : '#7c3aed'
+              : isActiveKdn
+                ? '#10b981'
+                : '#a78bfa',
           width: 14,
           height: 14,
         },
         data: {
           label: mainLabel,
-          sublabel: isActiveKdn ? rateLabel : `Standby (${rateLabel})`,
+          sublabel: isActiveKdn ? rateLabel : labels.standbyRate(rateLabel),
           variant: (measured?.packet_loss_pct ?? 0) >= 1.0 ? 'degraded' : 'kdn',
           active: isActiveKdn,
           curved: true,
@@ -451,7 +474,7 @@ export function buildTopologyGraph({
           ? formatLinkLabel(shieldLink)
           : l3Shield.configured
             ? `WAN · S3/R2 · ${l3Shield.rtt_ms}ms`
-            : 'L3 Shield · Standby',
+            : labels.shieldStandby,
         variant: 'shield',
         active: l3Shield.configured,
         curved: true,

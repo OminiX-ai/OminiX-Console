@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Eye, Plus, Trash2, X } from 'lucide-react';
 import { useConsole } from '../context/ConsoleContext';
+import { useI18n } from '../i18n';
 import { StatusBadge, modelStateTone } from '../components/StatusBadge';
 import type { ModelCatalogEntry } from '../types/ominix';
 import { formatContextTokens } from '../utils/format';
@@ -9,6 +10,7 @@ type FilterGroup = 'all' | 'llm_vlm' | 'audio' | 'vision';
 
 export const ModelsResidencyView: React.FC = () => {
   const { models, topology, loadModel, unloadModel } = useConsole();
+  const { t, translateState } = useI18n();
 
   const [filter, setFilter] = useState<FilterGroup>('all');
   const [modalAction, setModalAction] = useState<{
@@ -127,30 +129,30 @@ export const ModelsResidencyView: React.FC = () => {
       <div className="view-toolbar">
         <div className="inline-vitals">
           <span className="vital-item">
-            <strong style={{ color: '#6ee7b7' }}>{counts.ready}</strong> Ready
+            <strong className="tone-emerald">{counts.ready}</strong> {t('state.ready')}
           </span>
           <span className="vital-sep" />
           <span className="vital-item">
-            <strong style={{ color: '#fcd34d' }}>{counts.warming}</strong> Warming
+            <strong className="tone-amber">{counts.warming}</strong> {t('state.warming')}
           </span>
           <span className="vital-sep" />
           <span className="vital-item">
-            <strong style={{ color: '#7dd3fc' }}>{counts.cold}</strong> Cold
+            <strong className="tone-cyan">{counts.cold}</strong> {t('state.cold')}
           </span>
           <span className="vital-sep" />
           <span className="vital-item">
-            <strong style={{ color: '#fda4af' }}>{counts.realtimeQos}</strong> Realtime QoS
+            <strong className="tone-rose">{counts.realtimeQos}</strong> {t('models.realtime_qos')}
           </span>
         </div>
 
         <div className="row-actions" style={{ gap: 10 }}>
-          <div className="chip-row" role="group" aria-label="Filter models by modality">
+          <div className="chip-row" role="group" aria-label={t('models.filter_aria')}>
             {(
               [
-                ['all', 'All'],
-                ['llm_vlm', 'LLM / VLM'],
-                ['audio', 'Audio'],
-                ['vision', 'Vision'],
+                ['all', t('models.filter_all')],
+                ['llm_vlm', t('models.filter_llm')],
+                ['audio', t('models.filter_audio')],
+                ['vision', t('models.filter_vision')],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -170,22 +172,22 @@ export const ModelsResidencyView: React.FC = () => {
             disabled={models.length === 0}
             onClick={() => openModal('load')}
           >
-            <Plus size={14} /> Load Model
+            <Plus size={14} /> {t('models.load_btn')}
           </button>
         </div>
       </div>
 
       {/* Section 2: Single High-Craft Unified Model Residency Table */}
-      <section className="surface" aria-label="Model Residency Matrix">
+      <section className="surface" aria-label={t('models.matrix_aria')}>
         <div className="table-wrap">
           <table className="data-table spacious-rows">
             <thead>
               <tr>
-                <th>Model</th>
-                <th>Residency</th>
-                <th>Placement &amp; Replicas</th>
-                <th style={{ width: 170 }}>Memory Footprint</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
+                <th>{t('models.col_model')}</th>
+                <th>{t('models.col_residency')}</th>
+                <th>{t('models.col_placement')}</th>
+                <th style={{ width: 170 }}>{t('models.col_footprint')}</th>
+                <th style={{ textAlign: 'right' }}>{t('models.col_actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -193,8 +195,8 @@ export const ModelsResidencyView: React.FC = () => {
                 <tr>
                   <td colSpan={5} className="muted-text" style={{ textAlign: 'center', padding: 28 }}>
                     {models.length === 0
-                      ? 'No models reported by control plane yet.'
-                      : 'No models match active modality filter.'}
+                      ? t('models.empty_none')
+                      : t('models.empty_filtered')}
                   </td>
                 </tr>
               ) : (
@@ -210,11 +212,11 @@ export const ModelsResidencyView: React.FC = () => {
                           </span>
                           {m.vision && (
                             <span className="badge badge-violet">
-                              <Eye size={10} /> Vision
+                              <Eye size={10} /> {t('models.vision_tag')}
                             </span>
                           )}
                           {m.qos_reserved && (
-                            <StatusBadge label="Realtime QoS" tone="rose" mono />
+                            <StatusBadge label={t('models.realtime_qos')} tone="rose" mono />
                           )}
                         </div>
                         <div className="muted-text mono" style={{ fontSize: 11, marginTop: 2 }}>
@@ -226,7 +228,7 @@ export const ModelsResidencyView: React.FC = () => {
 
                       <td>
                         <StatusBadge
-                          label={m.state.toUpperCase()}
+                          label={translateState(m.state).toUpperCase()}
                           tone={modelStateTone(m.state)}
                           pulse={m.state === 'ready' || m.state === 'warming'}
                           mono
@@ -245,8 +247,8 @@ export const ModelsResidencyView: React.FC = () => {
                                 p.status === 'ready'
                                   ? `${p.nodeId} (${p.slots ?? 0})`
                                   : p.status === 'warming'
-                                    ? `${p.nodeId} · warm`
-                                    : `${p.nodeId} · disk`
+                                    ? `${p.nodeId} · ${t('models.tag_warm')}`
+                                    : `${p.nodeId} · ${t('models.tag_disk')}`
                               }
                               tone={
                                 p.status === 'ready'
@@ -285,10 +287,10 @@ export const ModelsResidencyView: React.FC = () => {
                               width: `${footprintPct}%`,
                               background:
                                 m.state === 'ready'
-                                  ? '#22d3ee'
+                                  ? 'var(--accent-cyan)'
                                   : m.state === 'warming'
-                                    ? '#f59e0b'
-                                    : '#475569',
+                                    ? 'var(--accent-amber)'
+                                    : 'var(--text-muted)',
                             }}
                           />
                         </div>
@@ -301,7 +303,7 @@ export const ModelsResidencyView: React.FC = () => {
                             className="btn btn-sm btn-primary"
                             onClick={() => openModal('load', m)}
                           >
-                            Load
+                            {t('models.action_load')}
                           </button>
                           <button
                             type="button"
@@ -309,7 +311,7 @@ export const ModelsResidencyView: React.FC = () => {
                             disabled={m.state === 'cold' && m.replicas === 0}
                             onClick={() => openModal('unload', m)}
                           >
-                            <Trash2 size={12} /> Unload
+                            <Trash2 size={12} /> {t('models.action_unload')}
                           </button>
                         </div>
                       </td>
@@ -328,7 +330,11 @@ export const ModelsResidencyView: React.FC = () => {
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label={modalAction.kind === 'load' ? 'Load Model on Node' : 'Unload Model'}
+          aria-label={
+            modalAction.kind === 'load'
+              ? t('models.modal_load_title')
+              : t('models.modal_unload_title')
+          }
           onClick={() => setModalAction(null)}
         >
           <form
@@ -339,7 +345,9 @@ export const ModelsResidencyView: React.FC = () => {
             <div className="modal-header">
               <div>
                 <h3>
-                  {modalAction.kind === 'load' ? 'Load Model on Node' : 'Unload Model Replica'}
+                  {modalAction.kind === 'load'
+                    ? t('models.modal_load_title')
+                    : t('models.modal_unload_title')}
                 </h3>
                 <p className="muted-text mono">{modalModel.display_name}</p>
               </div>
@@ -347,7 +355,7 @@ export const ModelsResidencyView: React.FC = () => {
                 type="button"
                 className="icon-btn"
                 onClick={() => setModalAction(null)}
-                aria-label="Close modal"
+                aria-label={t('models.close_modal')}
               >
                 <X size={16} />
               </button>
@@ -355,7 +363,7 @@ export const ModelsResidencyView: React.FC = () => {
 
             {modalAction.kind === 'load' && (
               <label className="field-label">
-                Model
+                {t('models.modal_model_label')}
                 <select
                   className="select mono"
                   value={modalModel.model_id}
@@ -365,7 +373,7 @@ export const ModelsResidencyView: React.FC = () => {
                 >
                   {models.map((m) => (
                     <option key={m.model_id} value={m.model_id}>
-                      {m.display_name} ({m.state})
+                      {m.display_name} ({translateState(m.state)})
                     </option>
                   ))}
                 </select>
@@ -373,19 +381,20 @@ export const ModelsResidencyView: React.FC = () => {
             )}
 
             <label className="field-label">
-              Target Cluster Node
+              {t('models.modal_node_label')}
               <select
                 className="select mono"
                 value={selectedNodeId}
                 onChange={(e) => setSelectedNodeId(e.target.value)}
               >
-                <option value="">Auto Placement Solver (Best Available)</option>
+                <option value="">{t('models.modal_auto_node')}</option>
                 {topology.nodes.map((n) => {
                   const hasDisk = (modalModel.disk_nodes ?? []).includes(n.node_id);
                   return (
                     <option key={n.node_id} value={n.node_id}>
-                      {n.node_id} ({n.hardware.arch} · free {n.memory.free_reclaimable_gb.toFixed(0)} GiB
-                      {hasDisk ? ' · ON DISK' : ''})
+                      {n.node_id} ({n.hardware.arch} ·{' '}
+                      {t('models.free_gb', { gb: n.memory.free_reclaimable_gb.toFixed(0) })}
+                      {hasDisk ? ` · ${t('models.modal_on_disk')}` : ''})
                     </option>
                   );
                 })}
@@ -421,7 +430,7 @@ export const ModelsResidencyView: React.FC = () => {
                   checked={forceUnload}
                   onChange={(e) => setForceUnload(e.target.checked)}
                 />
-                Force unload even if pinned OASP contexts or active slots exist
+                {t('models.modal_force')}
               </label>
             )}
 
@@ -431,7 +440,7 @@ export const ModelsResidencyView: React.FC = () => {
                 className="btn btn-ghost"
                 onClick={() => setModalAction(null)}
               >
-                Cancel
+                {t('settings.cancel')}
               </button>
               <button
                 type="submit"
@@ -440,10 +449,10 @@ export const ModelsResidencyView: React.FC = () => {
               >
                 <Download size={13} />{' '}
                 {submitting
-                  ? 'Executing...'
+                  ? t('models.modal_executing')
                   : modalAction.kind === 'load'
-                    ? 'Confirm Load'
-                    : 'Confirm Unload'}
+                    ? t('models.modal_confirm_load')
+                    : t('models.modal_confirm_unload')}
               </button>
             </div>
           </form>

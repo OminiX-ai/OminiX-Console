@@ -7,10 +7,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useConsole } from '../context/ConsoleContext';
+import { useI18n } from '../i18n';
 import {
   StatusBadge,
   severityTone,
-  tierShortLabel,
   tierTone,
 } from '../components/StatusBadge';
 import type {
@@ -32,13 +32,6 @@ interface ChatTurn {
   ts_ms: number;
 }
 
-const QUICK_PROMPTS = [
-  'Load OminiX-OCR-v2 onto ms002',
-  'Inspect ms004 wired memory and rebalance',
-  'Propose draining ms004 (Tier 2)',
-  'Summarize fleet topology and KDN hits',
-];
-
 export const AiopsCommandView: React.FC = () => {
   const {
     manifest,
@@ -53,6 +46,7 @@ export const AiopsCommandView: React.FC = () => {
     runOpsCycle,
     chatOps,
   } = useConsole();
+  const { t, translateState, translateTier, translatePhase } = useI18n();
 
   const [workbenchTab, setWorkbenchTab] = useState<WorkbenchTab>('incidents');
   const [cycleRunning, setCycleRunning] = useState(false);
@@ -74,12 +68,17 @@ export const AiopsCommandView: React.FC = () => {
   const [toolError, setToolError] = useState<string | null>(null);
   const [toolBusy, setToolBusy] = useState(false);
 
+  const quickPrompts = useMemo(
+    () => [t('aiops.qp1'), t('aiops.qp2'), t('aiops.qp3'), t('aiops.qp4')],
+    [t],
+  );
+
   const pendingApprovals = useMemo(
     () => approvals.filter((a) => a.status === 'pending'),
     [approvals],
   );
   const filteredTools = useMemo(
-    () => (tierFilter === 'all' ? tools : tools.filter((t) => t.tier === tierFilter)),
+    () => (tierFilter === 'all' ? tools : tools.filter((tool) => tool.tier === tierFilter)),
     [tools, tierFilter],
   );
   const activeTool = selectedTool ?? filteredTools[0] ?? null;
@@ -149,7 +148,7 @@ export const AiopsCommandView: React.FC = () => {
     try {
       parsedArgs = JSON.parse(toolArgsJson || '{}') as Record<string, unknown>;
     } catch {
-      setToolError('Arguments must be a valid JSON object.');
+      setToolError(t('aiops.args_invalid'));
       return;
     }
     setToolBusy(true);
@@ -171,8 +170,8 @@ export const AiopsCommandView: React.FC = () => {
   return (
     <div className="aiops-split">
       {/* Left 58%: Unified Linear-Style Tabbed Workbench */}
-      <section className="aiops-pane" aria-label="AIOps Workbench">
-        <div className="tab-strip" role="tablist" aria-label="AIOps Workbench Tabs">
+      <section className="aiops-pane" aria-label={t('nav.aiops')}>
+        <div className="tab-strip" role="tablist" aria-label={t('nav.aiops')}>
           <button
             type="button"
             role="tab"
@@ -180,7 +179,7 @@ export const AiopsCommandView: React.FC = () => {
             className={`pill-tab ${workbenchTab === 'incidents' ? 'active' : ''}`}
             onClick={() => setWorkbenchTab('incidents')}
           >
-            Incidents &amp; Tier-2 Approvals
+            {t('aiops.tab_incidents')}
             {pendingApprovals.length > 0 && (
               <span className="pill-tab-count mono">{pendingApprovals.length}</span>
             )}
@@ -192,7 +191,7 @@ export const AiopsCommandView: React.FC = () => {
             className={`pill-tab ${workbenchTab === 'tools' ? 'active' : ''}`}
             onClick={() => setWorkbenchTab('tools')}
           >
-            Ops Tool Catalog
+            {t('aiops.tab_tools')}
             <span className="muted-text mono" style={{ fontSize: 11 }}>
               ({tools.length})
             </span>
@@ -204,7 +203,7 @@ export const AiopsCommandView: React.FC = () => {
             className={`pill-tab ${workbenchTab === 'audit' ? 'active' : ''}`}
             onClick={() => setWorkbenchTab('audit')}
           >
-            Audit Log
+            {t('aiops.tab_audit')}
             <span className="muted-text mono" style={{ fontSize: 11 }}>
               ({audit.length})
             </span>
@@ -214,16 +213,16 @@ export const AiopsCommandView: React.FC = () => {
         {/* Tab 1: Incidents & Tier-2 Human Approvals */}
         {workbenchTab === 'incidents' && (
           <div className="pane-scroll">
-            <div aria-label="Tier 2 Human-Approval Queue">
+            <div aria-label={t('aiops.approvals_aria')}>
               <div className="section-header" style={{ padding: '11px 18px' }}>
                 <span className="inspector-label">
-                  Tier-2 Human Approval Queue ({pendingApprovals.length} pending)
+                  {t('aiops.approvals_header', { count: pendingApprovals.length })}
                 </span>
                 <span className="muted-text mono">/v1/ops/approvals</span>
               </div>
               {approvals.length === 0 ? (
                 <div className="list-row">
-                  <p className="muted-text">No approval tickets recorded.</p>
+                  <p className="muted-text">{t('aiops.approvals_empty')}</p>
                 </div>
               ) : (
                 approvals.map((apr) => (
@@ -244,7 +243,7 @@ export const AiopsCommandView: React.FC = () => {
                         <strong className="mono">{apr.tool}</strong>
                         <span className="muted-text mono">{apr.approval_id}</span>
                         <StatusBadge
-                          label={apr.status.toUpperCase()}
+                          label={translateState(apr.status).toUpperCase()}
                           tone={
                             apr.status === 'pending'
                               ? 'rose'
@@ -263,33 +262,34 @@ export const AiopsCommandView: React.FC = () => {
                             className="btn btn-success btn-sm"
                             onClick={() => void decideApproval(apr.approval_id, true)}
                           >
-                            <CheckCircle2 size={13} /> Approve
+                            <CheckCircle2 size={13} /> {t('aiops.approve')}
                           </button>
                           <button
                             type="button"
                             className="btn btn-danger btn-sm"
                             onClick={() => void decideApproval(apr.approval_id, false)}
                           >
-                            <XCircle size={13} /> Reject
+                            <XCircle size={13} /> {t('aiops.reject')}
                           </button>
                         </div>
                       ) : (
                         <span className="muted-text mono" style={{ fontSize: 11 }}>
-                          decided by {apr.decided_by ?? 'operator'}
+                          {t('aiops.decided_by', { actor: apr.decided_by ?? 'operator' })}
                         </span>
                       )}
                     </div>
 
                     <div style={{ fontSize: 12.5 }}>{apr.impact_summary}</div>
                     <div className="muted-text mono" style={{ fontSize: 11 }}>
-                      args: {JSON.stringify(apr.args)} · rollback: {apr.rollback_plan}
+                      {t('aiops.args_prefix')} {JSON.stringify(apr.args)} · {t('aiops.rollback')}{' '}
+                      {apr.rollback_plan}
                     </div>
                   </div>
                 ))
               )}
             </div>
 
-            <div aria-label="Live Incident Timeline">
+            <div aria-label={t('aiops.incidents_aria')}>
               <div
                 className="section-header"
                 style={{
@@ -298,18 +298,18 @@ export const AiopsCommandView: React.FC = () => {
                 }}
               >
                 <span className="inspector-label">
-                  Live Incident Timeline ({incidents.length})
+                  {t('aiops.incidents_header', { count: incidents.length })}
                 </span>
                 <span className="muted-text mono">/v1/ops/incidents</span>
               </div>
 
               {incidents.length === 0 ? (
                 <div className="list-row">
-                  <p className="muted-text">No live or historical incidents recorded.</p>
+                  <p className="muted-text">{t('aiops.incidents_empty')}</p>
                 </div>
               ) : (
                 incidents.map((inc) => {
-                  const seenPhases = new Set(inc.timeline.map((t) => t.phase.toLowerCase()));
+                  const seenPhases = new Set(inc.timeline.map((item) => item.phase.toLowerCase()));
                   return (
                     <div key={inc.incident_id} className="list-row">
                       <div
@@ -324,12 +324,12 @@ export const AiopsCommandView: React.FC = () => {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                           <strong className="mono">{inc.incident_id}</strong>
                           <StatusBadge
-                            label={inc.severity.toUpperCase()}
+                            label={translateState(inc.severity).toUpperCase()}
                             tone={severityTone(inc.severity)}
                             mono
                           />
                           <StatusBadge
-                            label={inc.status.toUpperCase()}
+                            label={translateState(inc.status).toUpperCase()}
                             tone={
                               inc.status === 'resolved'
                                 ? 'emerald'
@@ -349,7 +349,7 @@ export const AiopsCommandView: React.FC = () => {
                             className="btn btn-sm btn-success"
                             onClick={() => void resolveIncident(inc.incident_id)}
                           >
-                            Resolve
+                            {t('aiops.resolve')}
                           </button>
                         )}
                       </div>
@@ -364,7 +364,7 @@ export const AiopsCommandView: React.FC = () => {
                             (phase === 'act' && seenPhases.has('propose'));
                           return (
                             <span key={phase} className={`phase-node ${hit ? 'hit' : ''}`}>
-                              {phase}
+                              {translatePhase(phase)}
                             </span>
                           );
                         })}
@@ -379,18 +379,18 @@ export const AiopsCommandView: React.FC = () => {
 
         {/* Tab 2: Typed Ops Tool Catalog */}
         {workbenchTab === 'tools' && (
-          <div className="pane-scroll" aria-label="Typed Ops Tool Catalog">
+          <div className="pane-scroll" aria-label={t('aiops.tools_aria')}>
             <div className="section-header" style={{ padding: '11px 18px' }}>
               <div className="chip-row">
                 {['all', 'tier0_read_only', 'tier1_self_heal', 'tier2_approval_required'].map(
-                  (t) => (
+                  (tierKey) => (
                     <button
-                      key={t}
+                      key={tierKey}
                       type="button"
-                      className={`chip mono ${tierFilter === t ? 'active' : ''}`}
-                      onClick={() => setTierFilter(t)}
+                      className={`chip mono ${tierFilter === tierKey ? 'active' : ''}`}
+                      onClick={() => setTierFilter(tierKey)}
                     >
-                      {t === 'all' ? 'All Tiers' : t.split('_')[0]}
+                      {tierKey === 'all' ? t('aiops.all_tiers') : tierKey.split('_')[0]}
                     </button>
                   ),
                 )}
@@ -400,7 +400,7 @@ export const AiopsCommandView: React.FC = () => {
 
             {filteredTools.length === 0 ? (
               <div className="list-row">
-                <p className="muted-text">No Ops tools loaded.</p>
+                <p className="muted-text">{t('aiops.tools_empty')}</p>
               </div>
             ) : (
               <>
@@ -422,7 +422,7 @@ export const AiopsCommandView: React.FC = () => {
                         padding: '10px 18px',
                         background:
                           activeTool?.name === tool.name
-                            ? 'rgba(34, 211, 238, 0.08)'
+                            ? 'var(--badge-cyan-bg)'
                             : 'transparent',
                         color: 'var(--text-primary)',
                       }}
@@ -432,7 +432,7 @@ export const AiopsCommandView: React.FC = () => {
                         {tool.name}
                       </span>
                       <StatusBadge
-                        label={tierShortLabel(tool.tier)}
+                        label={translateTier(tool.tier)}
                         tone={tierTone(tool.tier)}
                         mono
                       />
@@ -445,14 +445,14 @@ export const AiopsCommandView: React.FC = () => {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <strong className="mono">{activeTool.name}</strong>
                       <StatusBadge
-                        label={tierShortLabel(activeTool.tier)}
+                        label={translateTier(activeTool.tier)}
                         tone={tierTone(activeTool.tier)}
                         mono
                       />
                     </div>
                     <p className="muted-text">{activeTool.description}</p>
                     <label className="field-label">
-                      Arguments (JSON)
+                      {t('aiops.args_label')}
                       <textarea
                         className="textarea mono"
                         rows={3}
@@ -460,7 +460,7 @@ export const AiopsCommandView: React.FC = () => {
                         onChange={(e) => setToolArgsJson(e.target.value)}
                       />
                     </label>
-                    {toolError && <div style={{ color: '#fda4af', fontSize: 12 }}>{toolError}</div>}
+                    {toolError && <div className="tone-rose" style={{ fontSize: 12 }}>{toolError}</div>}
                     <div className="row-actions">
                       <button
                         type="button"
@@ -468,7 +468,7 @@ export const AiopsCommandView: React.FC = () => {
                         disabled={toolBusy}
                         onClick={() => void handleInvokeTool(true)}
                       >
-                        Dry-Run Preview
+                        {t('aiops.dry_run_btn')}
                       </button>
                       <button
                         type="button"
@@ -476,7 +476,7 @@ export const AiopsCommandView: React.FC = () => {
                         disabled={toolBusy}
                         onClick={() => void handleInvokeTool(false)}
                       >
-                        Execute Tool
+                        {t('aiops.execute_btn')}
                       </button>
                     </div>
                     {toolResult && (
@@ -491,21 +491,21 @@ export const AiopsCommandView: React.FC = () => {
 
         {/* Tab 3: Immutable Audit Log */}
         {workbenchTab === 'audit' && (
-          <div className="pane-scroll" aria-label="AIOps Audit Log">
+          <div className="pane-scroll" aria-label={t('aiops.audit_aria')}>
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Time / ID</th>
-                  <th>Tool</th>
-                  <th>Actor</th>
-                  <th>Outcome</th>
+                  <th>{t('aiops.audit_col_time')}</th>
+                  <th>{t('aiops.audit_col_tool')}</th>
+                  <th>{t('aiops.audit_col_actor')}</th>
+                  <th>{t('aiops.audit_col_outcome')}</th>
                 </tr>
               </thead>
               <tbody>
                 {audit.length === 0 ? (
                   <tr>
                     <td colSpan={4} className="muted-text" style={{ textAlign: 'center', padding: 26 }}>
-                      No audit log entries recorded yet.
+                      {t('aiops.audit_empty')}
                     </td>
                   </tr>
                 ) : (
@@ -524,7 +524,7 @@ export const AiopsCommandView: React.FC = () => {
                           {entry.tool}
                         </div>
                         <StatusBadge
-                          label={entry.dry_run ? 'dry_run' : entry.tier.split('_')[0]}
+                          label={entry.dry_run ? t('aiops.dry_run_tag') : entry.tier.split('_')[0]}
                           tone={entry.dry_run ? 'cyan' : tierTone(entry.tier)}
                           mono
                         />
@@ -534,7 +534,7 @@ export const AiopsCommandView: React.FC = () => {
                       </td>
                       <td>
                         <StatusBadge
-                          label={entry.outcome}
+                          label={translateState(entry.outcome)}
                           tone={
                             entry.outcome === 'executed'
                               ? 'emerald'
@@ -557,11 +557,11 @@ export const AiopsCommandView: React.FC = () => {
       </section>
 
       {/* Right 42%: Dedicated octos Autonomous Ops Copilot */}
-      <section className="aiops-pane" aria-label="Natural-Language Ops Chat">
+      <section className="aiops-pane" aria-label={t('aiops.copilot_aria')}>
         <div className="section-header" style={{ padding: '12px 16px' }}>
           <div>
             <h2 className="section-title">
-              <Bot size={15} /> octos Autonomous Ops Copilot
+              <Bot size={15} /> {t('aiops.copilot_title')}
             </h2>
             <p className="muted-text mono" style={{ fontSize: 11 }}>
               {manifest.ops_loop.primary_model} → {manifest.ops_loop.escalation_model}
@@ -573,22 +573,24 @@ export const AiopsCommandView: React.FC = () => {
             disabled={cycleRunning}
             onClick={() => void handleRunCycle()}
           >
-            <Play size={12} /> {cycleRunning ? 'Running...' : 'Run 6-Phase Ops Cycle'}
+            <Play size={12} /> {cycleRunning ? t('aiops.running_cycle') : t('aiops.run_cycle')}
           </button>
         </div>
 
         <div className="pane-scroll">
           {lastCycleReport && (
-            <div className="list-row" style={{ background: 'rgba(34, 211, 238, 0.05)' }}>
+            <div className="list-row" style={{ background: 'var(--badge-cyan-bg)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span className="mono" style={{ fontSize: 12, color: '#67e8f9', fontWeight: 620 }}>
-                  Latest OpsLoop Cycle · epoch #{lastCycleReport.cluster_epoch} ·{' '}
-                  {lastCycleReport.anomalies_detected} anomaly(s)
+                <span className="mono tone-cyan" style={{ fontSize: 12, fontWeight: 620 }}>
+                  {t('aiops.cycle_banner', {
+                    epoch: lastCycleReport.cluster_epoch,
+                    count: lastCycleReport.anomalies_detected,
+                  })}
                 </span>
                 <span className="muted-text mono">{formatClockTime(lastCycleReport.ts_ms)}</span>
               </div>
               {lastCycleReport.diagnoses.length === 0 ? (
-                <p className="muted-text">All fleet nodes, links, and replicas passed health checks.</p>
+                <p className="muted-text">{t('aiops.cycle_healthy')}</p>
               ) : (
                 lastCycleReport.diagnoses.map((d) => (
                   <div key={d.incident_id} style={{ fontSize: 12.5 }}>
@@ -601,11 +603,9 @@ export const AiopsCommandView: React.FC = () => {
 
           {chatHistory.length === 0 ? (
             <div style={{ padding: '24px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <p className="muted-text">
-                Ask <span className="mono">octos</span> to inspect telemetry, load models, rebalance wired memory, or preview Tier-2 operations with dry-run guardrails.
-              </p>
+              <p className="muted-text">{t('aiops.copilot_welcome')}</p>
               <div className="chip-row">
-                {QUICK_PROMPTS.map((qp) => (
+                {quickPrompts.map((qp) => (
                   <button
                     key={qp}
                     type="button"
@@ -623,7 +623,7 @@ export const AiopsCommandView: React.FC = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                   <strong style={{ fontSize: 12.5 }}>{turn.prompt}</strong>
                   <StatusBadge
-                    label={`${turn.response.model_used} · ${turn.dryRun ? 'DRY-RUN' : 'EXEC'}`}
+                    label={`${turn.response.model_used} · ${turn.dryRun ? t('aiops.dry_run_tag') : t('aiops.exec_tag')}`}
                     tone={turn.dryRun ? 'cyan' : 'emerald'}
                     mono
                   />
@@ -641,7 +641,7 @@ export const AiopsCommandView: React.FC = () => {
                           fontSize: 11,
                           padding: '5px 8px',
                           borderRadius: 5,
-                          background: 'rgba(255,255,255,0.03)',
+                          background: 'var(--bg-control)',
                           border: '1px solid var(--border-hairline)',
                         }}
                       >
@@ -660,8 +660,8 @@ export const AiopsCommandView: React.FC = () => {
           <textarea
             className="textarea"
             rows={2}
-            placeholder="Ask octos to inspect nodes, load a model, or plan a Tier-2 change..."
-            aria-label="Ops Chat Prompt"
+            placeholder={t('aiops.prompt_placeholder')}
+            aria-label={t('aiops.prompt_aria')}
             value={chatInput}
             onChange={(e) => setChatInput(e.target.value)}
           />
@@ -673,7 +673,7 @@ export const AiopsCommandView: React.FC = () => {
                   checked={chatDryRun}
                   onChange={(e) => setChatDryRun(e.target.checked)}
                 />
-                Dry-Run
+                {t('aiops.dry_run_toggle')}
               </label>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12 }}>
                 <input
@@ -681,11 +681,11 @@ export const AiopsCommandView: React.FC = () => {
                   checked={chatEscalate}
                   onChange={(e) => setChatEscalate(e.target.checked)}
                 />
-                Escalate DeepSeek
+                {t('aiops.escalate_toggle')}
               </label>
             </div>
             <button type="submit" className="btn btn-primary btn-sm" disabled={chatBusy}>
-              <Send size={13} /> {chatBusy ? 'Planning...' : 'Send Ops Command'}
+              <Send size={13} /> {chatBusy ? t('aiops.planning_btn') : t('aiops.send_btn')}
             </button>
           </div>
         </form>

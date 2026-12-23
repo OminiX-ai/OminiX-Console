@@ -1,4 +1,5 @@
 import React from 'react';
+import { useI18n } from '../i18n';
 
 export interface ChartSeries {
   id: string;
@@ -32,6 +33,7 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
   maxY,
   ariaLabel,
 }) => {
+  const { t } = useI18n();
   const width = 560;
   const padLeft = 44;
   const padRight = 12;
@@ -56,8 +58,8 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
     return padLeft + (idx / (len - 1)) * plotW;
   };
 
-  const gridTicks = [0, 0.5, 1].map((t) => {
-    const val = computedMin + (computedMax - computedMin) * t;
+  const gridTicks = [0, 0.5, 1].map((tick) => {
+    const val = computedMin + (computedMax - computedMin) * tick;
     return {
       y: yFor(val),
       label: val >= 100 ? val.toFixed(0) : val >= 10 ? val.toFixed(1) : val.toFixed(2),
@@ -85,7 +87,7 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
             );
           })}
           {extraReadout && (
-            <span className="legend-pill mono" style={{ color: '#c4b5fd' }}>
+            <span className="legend-pill mono" style={{ color: 'var(--metric-violet)' }}>
               {extraReadout}
             </span>
           )}
@@ -116,14 +118,14 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
               x2={width - padRight}
               y1={g.y}
               y2={g.y}
-              stroke="rgba(255,255,255,0.065)"
+              stroke="var(--chart-grid)"
               strokeDasharray="3 4"
             />
             <text
               x={padLeft - 8}
               y={g.y + 3}
               textAnchor="end"
-              fill="#606e85"
+              fill="var(--chart-axis)"
               fontSize="10"
               fontFamily="var(--font-mono)"
             >
@@ -137,11 +139,11 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
             x={padLeft + plotW / 2}
             y={padTop + plotH / 2 + 4}
             textAnchor="middle"
-            fill="#606e85"
+            fill="var(--text-muted)"
             fontSize="11.5"
             fontFamily="var(--font-mono)"
           >
-            Awaiting telemetry samples...
+            {t('tel.chart_awaiting')}
           </text>
         )}
 
@@ -164,7 +166,7 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
                 d={pathD}
                 fill="none"
                 stroke={s.color}
-                strokeWidth="1.8"
+                strokeWidth="1.9"
                 strokeDasharray={s.dashed ? '4 4' : undefined}
                 strokeLinejoin="round"
                 strokeLinecap="round"

@@ -1,5 +1,6 @@
 import React, { memo } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { useI18n, type TranslationKey } from '../../i18n';
 import type { RegisteredNode } from '../../types/ominix';
 import type { ComputeCardFlowNode } from './types';
 
@@ -24,7 +25,10 @@ function compactArchLabel(node: RegisteredNode): string {
   return node.hardware.arch.toUpperCase();
 }
 
-function conciseFooterSummary(node: RegisteredNode): string {
+function conciseFooterSummary(
+  node: RegisteredNode,
+  t: (key: TranslationKey, vars?: Record<string, string | number>) => string,
+): string {
   const workers = node.workers ?? [];
   const diskModels = node.disk_models ?? [];
   if (workers.length > 0) {
@@ -46,7 +50,9 @@ function conciseFooterSummary(node: RegisteredNode): string {
     return workers.length > 1 ? `${shortName} +${workers.length - 1}` : shortName;
   }
   if (diskModels.length > 0) {
-    return `${diskModels.length} disk model${diskModels.length === 1 ? '' : 's'}`;
+    return diskModels.length === 1
+      ? t('topo.card.disk_model_one')
+      : t('topo.card.disk_models', { count: diskModels.length });
   }
   const meaningfulRoles = (node.roles ?? []).filter(
     (r) => !['edge_decode', 'origin_prefill', 'colocated'].includes(r),
@@ -54,10 +60,11 @@ function conciseFooterSummary(node: RegisteredNode): string {
   if (meaningfulRoles.length > 0) {
     return meaningfulRoles.slice(0, 3).join(' · ');
   }
-  return 'Standby pool';
+  return t('topo.card.standby_pool');
 }
 
 export const ComputeNodeCard: React.FC<NodeProps<ComputeCardFlowNode>> = memo(({ data }) => {
+  const { t } = useI18n();
   const { node, selected, onSelect } = data;
   const arch = archKey(node.hardware.arch);
   const totalGb = Math.max(0, node.memory.total_gb);
@@ -75,7 +82,7 @@ export const ComputeNodeCard: React.FC<NodeProps<ComputeCardFlowNode>> = memo(({
       className={`rf-compute-card rf-arch-${arch} ${selected ? 'rf-selected' : ''} rf-state-${node.state}`}
       role="button"
       tabIndex={0}
-      aria-label={`Inspect node ${node.node_id}`}
+      aria-label={t('topo.card.inspect_aria', { id: node.node_id })}
       onClick={(e) => {
         e.stopPropagation();
         onSelect(node.node_id);
@@ -101,7 +108,7 @@ export const ComputeNodeCard: React.FC<NodeProps<ComputeCardFlowNode>> = memo(({
       {/* Row 2: Thin 5px Memory Bar + Crisp Right-Aligned Tabular Readout */}
       <div className="rf-card-row-2">
         <div className="rf-mem-line mono">
-          <span>{arch === 'mlx' ? 'Unified' : 'HBM'}</span>
+          <span>{arch === 'mlx' ? t('topo.card.unified') : t('topo.card.hbm')}</span>
           <span>
             <strong>{wiredGb.toFixed(0)}</strong> / {totalGb.toFixed(0)} GB · {pct.toFixed(0)}%
           </span>
@@ -112,7 +119,7 @@ export const ComputeNodeCard: React.FC<NodeProps<ComputeCardFlowNode>> = memo(({
             <div
               className="rf-meter-floor"
               style={{ left: `${softPct}%` }}
-              title={`Soft safety floor ${node.soft_wired_gb} GiB`}
+              title={t('topo.inspector.soft_floor_title', { gb: node.soft_wired_gb ?? 0 })}
             />
           )}
         </div>
@@ -120,8 +127,10 @@ export const ComputeNodeCard: React.FC<NodeProps<ComputeCardFlowNode>> = memo(({
 
       {/* Row 3: Concise Summary + Subtle Utilization */}
       <div className="rf-card-row-3">
-        <span className="rf-card-summary">{conciseFooterSummary(node)}</span>
-        <span className="rf-card-util mono">{node.gpu_util_pct.toFixed(0)}% util</span>
+        <span className="rf-card-summary">{conciseFooterSummary(node, t)}</span>
+        <span className="rf-card-util mono">
+          {t('topo.card.util', { pct: node.gpu_util_pct.toFixed(0) })}
+        </span>
       </div>
 
       <Handle type="target" position={Position.Top} id="top" className="rf-handle" />

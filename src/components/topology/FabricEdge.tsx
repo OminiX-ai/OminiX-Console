@@ -11,17 +11,17 @@ import type { FabricVariant, TopologyFlowEdge } from './types';
 function strokeForVariant(variant: FabricVariant, active?: boolean): string {
   switch (variant) {
     case 'roce':
-      return '#f59e0b';
+      return 'var(--accent-amber)';
     case 'mlx':
-      return '#22d3ee';
+      return 'var(--accent-cyan)';
     case 'kdn':
-      return active ? '#10b981' : '#a78bfa';
+      return active ? 'var(--accent-emerald)' : 'var(--accent-violet)';
     case 'shield':
-      return '#8b5cf6';
+      return 'var(--accent-violet)';
     case 'degraded':
-      return '#f43f5e';
+      return 'var(--accent-rose)';
     default:
-      return '#64748b';
+      return 'var(--text-muted)';
   }
 }
 

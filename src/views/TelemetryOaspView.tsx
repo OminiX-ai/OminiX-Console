@@ -1,12 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Search } from 'lucide-react';
 import { useConsole } from '../context/ConsoleContext';
+import { useI18n } from '../i18n';
 import { MultiLineChart } from '../components/SparklineChart';
 import { StatusBadge } from '../components/StatusBadge';
 import { formatRelativeTime } from '../utils/format';
 
 export const TelemetryOaspView: React.FC = () => {
   const { series, telemetry, traces } = useConsole();
+  const { theme, t, translateState } = useI18n();
+  const isLight = theme === 'light';
+
   const [query, setQuery] = useState('');
   const [selectedSessionId, setSelectedSessionId] = useState<string>(
     () => traces[0]?.session_id ?? '',
@@ -16,18 +20,18 @@ export const TelemetryOaspView: React.FC = () => {
     const q = query.trim().toLowerCase();
     if (!q) return traces;
     return traces.filter(
-      (t) =>
-        t.session_id.toLowerCase().includes(q) ||
-        t.ctx_id.toLowerCase().includes(q) ||
-        (t.group_id && t.group_id.toLowerCase().includes(q)) ||
-        t.model.toLowerCase().includes(q) ||
-        t.principal.toLowerCase().includes(q),
+      (tr) =>
+        tr.session_id.toLowerCase().includes(q) ||
+        tr.ctx_id.toLowerCase().includes(q) ||
+        (tr.group_id && tr.group_id.toLowerCase().includes(q)) ||
+        tr.model.toLowerCase().includes(q) ||
+        tr.principal.toLowerCase().includes(q),
     );
   }, [traces, query]);
 
   const selectedTrace = useMemo(() => {
     return (
-      filteredTraces.find((t) => t.session_id === selectedSessionId) ??
+      filteredTraces.find((tr) => tr.session_id === selectedSessionId) ??
       filteredTraces[0] ??
       null
     );
@@ -52,90 +56,101 @@ export const TelemetryOaspView: React.FC = () => {
     }
   };
 
+  // Theme-tuned crisp chart colors for SVG linearGradients
+  const cEmerald = isLight ? '#059669' : '#10b981';
+  const cCyan = isLight ? '#0891b2' : '#22d3ee';
+  const cAmber = isLight ? '#d97706' : '#f59e0b';
+  const cSky = isLight ? '#0284c7' : '#38bdf8';
+  const cViolet = isLight ? '#7c3aed' : '#a78bfa';
+
   return (
     <>
       {/* Calm Inline OASP Vitals Strip */}
       <div className="view-toolbar">
         <div className="inline-vitals">
           <span className="vital-item">
-            <strong style={{ color: '#c4b5fd' }}>
+            <strong className="tone-violet">
               {latest ? latest.dspark_tok_per_step.toFixed(2) : '0.00'}
             </strong>{' '}
-            DSpark tok/step
+            {t('tel.dspark_label')}
           </span>
           <span className="vital-sep" />
           <span className="vital-item">
-            <strong style={{ color: '#6ee7b7' }}>
+            <strong className="tone-emerald">
               {latest ? `${latest.apc_prefix_hit_pct.toFixed(1)}%` : '0.0%'}
             </strong>{' '}
-            APC Prefix Hit
+            {t('tel.apc_label')}
           </span>
           <span className="vital-sep" />
           <span className="vital-item">
-            <strong>{oasp.contexts_total}</strong> Contexts ({pinnedContexts} pin)
+            <strong>{oasp.contexts_total}</strong>{' '}
+            {t('tel.contexts_label', { pin: pinnedContexts })}
           </span>
           <span className="vital-sep" />
           <span className="vital-item">
-            <strong>{oasp.tasks_active}</strong> Active Tasks ·{' '}
-            <strong>{oasp.groups_open ?? oasp.groups_total}</strong> Groups
+            <strong>{oasp.tasks_active}</strong> {t('tel.tasks_groups')}{' '}
+            <strong>{oasp.groups_open ?? oasp.groups_total}</strong> {t('tel.groups')}
           </span>
         </div>
         <span className="muted-text mono">
-          OASP Epoch {oasp.engine_epoch_id ?? 'live'} · {telemetry.l4_agent.active_responses} active responses
+          {t('tel.epoch_resp', {
+            epoch: oasp.engine_epoch_id ?? 'live',
+            resp: telemetry.l4_agent.active_responses,
+          })}
         </span>
       </div>
 
       {/* Section 1: 2×2 Generous 200px SVG Area-Chart Grid */}
       <div className="grid-2">
         <MultiLineChart
-          title="TTFT / ITL Latency"
-          subtitle="Time-to-First-Token (P50 / P95) & Inter-Token Latency (ms)"
+          title={t('tel.chart_latency_title')}
+          subtitle={t('tel.chart_latency_sub')}
           unit=" ms"
           height={200}
           series={[
             {
               id: 'ttft-p50',
               label: 'TTFT P50',
-              color: '#10b981',
+              color: cEmerald,
               values: series.map((p) => p.ttft_p50_ms),
-              fillOpacity: 0.16,
+              fillOpacity: isLight ? 0.14 : 0.16,
             },
             {
               id: 'ttft-p95',
               label: 'TTFT P95',
-              color: '#22d3ee',
+              color: cCyan,
               values: series.map((p) => p.ttft_p95_ms),
               dashed: true,
             },
             {
               id: 'itl-p50',
               label: 'ITL P50',
-              color: '#f59e0b',
+              color: cAmber,
               values: series.map((p) => p.itl_p50_ms),
             },
           ]}
         />
 
         <MultiLineChart
-          title="KDN Transfer Throughput"
-          subtitle="Instantaneous LMKDN001 Origin → Edge wire rate (Mbps)"
+          title={t('tel.chart_kdn_title')}
+          subtitle={t('tel.chart_kdn_sub')}
           unit=" Mbps"
           height={200}
           minY={0}
           series={[
             {
               id: 'kdn-mbps',
-              label: 'Rate',
-              color: '#38bdf8',
+              label: t('tel.legend_rate'),
+              color: cSky,
               values: series.map((p) => p.kdn_transfer_mbps),
-              fillOpacity: 0.2,
+              fillOpacity: isLight ? 0.15 : 0.2,
             },
           ]}
         />
 
         <MultiLineChart
-          title="APC Prefix Cache Hit %"
-          subtitle="Prompt tokens served from warm KV prefix blocks"
+          title={t('tel.chart_apc_title')}
+          subtitle={t('tel.chart_apc_sub')}
           unit="%"
           height={200}
           minY={0}
@@ -143,17 +158,17 @@ export const TelemetryOaspView: React.FC = () => {
           series={[
             {
               id: 'apc-hit',
-              label: 'APC Hit',
-              color: '#10b981',
+              label: t('tel.legend_apc'),
+              color: cEmerald,
               values: series.map((p) => p.apc_prefix_hit_pct),
-              fillOpacity: 0.18,
+              fillOpacity: isLight ? 0.15 : 0.18,
             },
           ]}
         />
 
         <MultiLineChart
-          title="OASP Pin Occupancy & DSpark"
-          subtitle="Protected ctx.pin occupancy (%) & speculative decode acceptance"
+          title={t('tel.chart_pin_title')}
+          subtitle={t('tel.chart_pin_sub')}
           unit="%"
           extraReadout={`DSpark ${latest ? latest.dspark_tok_per_step.toFixed(2) : '0.00'} tok/step`}
           height={200}
@@ -162,24 +177,21 @@ export const TelemetryOaspView: React.FC = () => {
           series={[
             {
               id: 'oasp-pin',
-              label: 'Pinned',
-              color: '#a78bfa',
+              label: t('tel.legend_pinned'),
+              color: cViolet,
               values: series.map((p) => p.pin_occupancy_pct),
-              fillOpacity: 0.2,
+              fillOpacity: isLight ? 0.15 : 0.2,
             },
           ]}
         />
       </div>
 
       {/* Section 2: Full-Width OASP Session & Task Traces Table */}
-      <section className="surface" aria-label="OASP Session and Task Traces">
+      <section className="surface" aria-label={t('tel.traces_title')}>
         <div className="section-header">
           <div>
-            <h2 className="section-title">OASP Session &amp; Task Traces</h2>
-            <p className="muted-text">
-              Inspect <span className="mono">session_id</span>, <span className="mono">ctx_id</span>,{' '}
-              <span className="mono">group_id</span> fan-out policy, KDN tier hits, and preemptions
-            </p>
+            <h2 className="section-title">{t('tel.traces_title')}</h2>
+            <p className="muted-text">{t('tel.traces_sub')}</p>
           </div>
           <div style={{ position: 'relative', minWidth: 260 }}>
             <Search
@@ -196,8 +208,8 @@ export const TelemetryOaspView: React.FC = () => {
               type="search"
               className="input mono"
               style={{ paddingLeft: 30 }}
-              placeholder="Filter session_id, ctx_id, group_id..."
-              aria-label="Filter OASP traces"
+              placeholder={t('tel.traces_filter_placeholder')}
+              aria-label={t('tel.traces_filter_aria')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -208,14 +220,14 @@ export const TelemetryOaspView: React.FC = () => {
           <table className="data-table spacious-rows">
             <thead>
               <tr>
-                <th>session_id / ctx_id</th>
-                <th>group_id</th>
-                <th>Model / Principal</th>
-                <th>State</th>
-                <th>Priority / Pin</th>
-                <th>TTFT / ITL</th>
-                <th>APC Hit</th>
-                <th>DSpark</th>
+                <th>{t('tel.col_session')}</th>
+                <th>{t('tel.col_group')}</th>
+                <th>{t('tel.col_model')}</th>
+                <th>{t('tel.col_state')}</th>
+                <th>{t('tel.col_priority')}</th>
+                <th>{t('tel.col_latency')}</th>
+                <th>{t('tel.col_apc')}</th>
+                <th>{t('tel.col_dspark')}</th>
               </tr>
             </thead>
             <tbody>
@@ -223,8 +235,8 @@ export const TelemetryOaspView: React.FC = () => {
                 <tr>
                   <td colSpan={8} className="muted-text" style={{ textAlign: 'center', padding: 26 }}>
                     {traces.length === 0
-                      ? 'No live OASP traces yet — submit an OASP session to stream trace records.'
-                      : `No OASP traces match filter "${query}".`}
+                      ? t('tel.traces_empty')
+                      : t('tel.traces_no_match', { query })}
                   </td>
                 </tr>
               ) : (
@@ -263,7 +275,7 @@ export const TelemetryOaspView: React.FC = () => {
                     </td>
                     <td>
                       <StatusBadge
-                        label={tr.state}
+                        label={translateState(tr.state)}
                         tone={traceTone(tr.state)}
                         pulse={tr.state === 'running'}
                         mono
@@ -275,12 +287,8 @@ export const TelemetryOaspView: React.FC = () => {
                     <td className="mono">
                       {tr.total_ttft_ms}ms / {tr.avg_itl_ms}ms
                     </td>
-                    <td className="mono" style={{ color: '#6ee7b7' }}>
-                      {tr.apc_hit_pct.toFixed(1)}%
-                    </td>
-                    <td className="mono" style={{ color: '#c4b5fd' }}>
-                      {tr.dspark_tok_per_step.toFixed(2)}
-                    </td>
+                    <td className="mono tone-emerald">{tr.apc_hit_pct.toFixed(1)}%</td>
+                    <td className="mono tone-violet">{tr.dspark_tok_per_step.toFixed(2)}</td>
                   </tr>
                 ))
               )}
@@ -294,7 +302,7 @@ export const TelemetryOaspView: React.FC = () => {
             style={{
               padding: '16px 20px',
               borderTop: '1px solid var(--border-hairline)',
-              background: 'rgba(8, 10, 15, 0.55)',
+              background: 'var(--bg-well)',
             }}
           >
             <div
@@ -309,10 +317,14 @@ export const TelemetryOaspView: React.FC = () => {
             >
               <div>
                 <span className="mono" style={{ fontWeight: 650, fontSize: 13 }}>
-                  Trace Drilldown: {selectedTrace.session_id} ({selectedTrace.ctx_id})
+                  {t('tel.drilldown_title', {
+                    session: selectedTrace.session_id,
+                    ctx: selectedTrace.ctx_id,
+                  })}
                 </span>
                 <span className="muted-text mono" style={{ marginLeft: 10 }}>
-                  E2E {(selectedTrace.e2e_ms / 1000).toFixed(2)}s · {formatRelativeTime(selectedTrace.updated_at_ms)}
+                  E2E {(selectedTrace.e2e_ms / 1000).toFixed(2)}s ·{' '}
+                  {formatRelativeTime(selectedTrace.updated_at_ms)}
                 </span>
               </div>
               <div className="chip-row">
@@ -339,14 +351,14 @@ export const TelemetryOaspView: React.FC = () => {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Turn</th>
-                    <th>Phase</th>
-                    <th>Origin → Decode</th>
-                    <th>Prompt / Cached</th>
-                    <th>KDN Tier</th>
-                    <th>TTFT / ITL</th>
-                    <th>Tool Wait</th>
-                    <th>Status</th>
+                    <th>{t('tel.col_turn')}</th>
+                    <th>{t('tel.col_phase')}</th>
+                    <th>{t('tel.col_route')}</th>
+                    <th>{t('tel.col_tokens')}</th>
+                    <th>{t('tel.col_kdn_tier')}</th>
+                    <th>{t('tel.col_latency')}</th>
+                    <th>{t('tel.col_tool_wait')}</th>
+                    <th>{t('tel.col_status')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -355,7 +367,9 @@ export const TelemetryOaspView: React.FC = () => {
                       <td className="mono">#{turn.turn}</td>
                       <td className="mono">{turn.role}</td>
                       <td className="mono">
-                        {turn.origin_node ? `${turn.origin_node} → ${turn.decode_node}` : turn.decode_node}
+                        {turn.origin_node
+                          ? `${turn.origin_node} → ${turn.decode_node}`
+                          : turn.decode_node}
                       </td>
                       <td className="mono">
                         {turn.prompt_tokens.toLocaleString()} / {turn.cached_tokens.toLocaleString()}
@@ -381,7 +395,7 @@ export const TelemetryOaspView: React.FC = () => {
                       </td>
                       <td>
                         <StatusBadge
-                          label={turn.status}
+                          label={translateState(turn.status)}
                           tone={turn.status === 'ok' ? 'emerald' : 'rose'}
                           mono
                         />
