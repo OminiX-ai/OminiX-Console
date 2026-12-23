@@ -60,7 +60,7 @@ export const TelemetryOaspView: React.FC = () => {
             DSpark Speculative Accept <Sparkles size={13} />
           </div>
           <div className="kpi-value" style={{ color: '#c4b5fd' }}>
-            {latest ? latest.dspark_tok_per_step.toFixed(2) : '3.42'}{' '}
+            {latest ? latest.dspark_tok_per_step.toFixed(2) : '0.00'}{' '}
             <span style={{ fontSize: 12 }}>tok/step</span>
           </div>
           <div className="kpi-sub">Multi-token MTP + N-gram acceptance</div>
@@ -70,7 +70,7 @@ export const TelemetryOaspView: React.FC = () => {
             APC Prefix Hit % <Activity size={13} />
           </div>
           <div className="kpi-value" style={{ color: '#6ee7b7' }}>
-            {latest ? latest.apc_prefix_hit_pct.toFixed(1) : '86.8'}%
+            {latest ? latest.apc_prefix_hit_pct.toFixed(1) : '0.0'}%
           </div>
           <div className="kpi-sub">Automatic Prefix Caching across fleet</div>
         </div>
@@ -192,7 +192,7 @@ export const TelemetryOaspView: React.FC = () => {
           title="DSpark Speculative Decoding Acceptance"
           subtitle="Accepted tokens per decode step (tok/step)"
           unit=" tok/s"
-          minY={1.5}
+          minY={0}
           maxY={5}
           series={[
             {
@@ -208,7 +208,7 @@ export const TelemetryOaspView: React.FC = () => {
           title="APC Prefix Cache Hit Ratio"
           subtitle="Prompt tokens served directly from warm KV prefix blocks"
           unit="%"
-          minY={40}
+          minY={0}
           maxY={100}
           series={[
             {
@@ -272,7 +272,16 @@ export const TelemetryOaspView: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredTraces.map((tr) => (
+              {filteredTraces.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="muted-text" style={{ textAlign: 'center', padding: 18 }}>
+                    {traces.length === 0
+                      ? 'No live OASP traces yet — submit an OASP session to stream trace records.'
+                      : `No OASP traces match filter "${query}".`}
+                  </td>
+                </tr>
+              ) : (
+                filteredTraces.map((tr) => (
                 <tr
                   key={tr.session_id}
                   className={`clickable ${selectedTrace?.session_id === tr.session_id ? 'selected-row' : ''}`}
@@ -326,7 +335,7 @@ export const TelemetryOaspView: React.FC = () => {
                     {tr.dspark_tok_per_step.toFixed(2)}
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>

@@ -30,6 +30,7 @@ import type {
   KdnDataPlaneMetrics,
   KdnReplicaSnapshot,
   KdnRouterMetrics,
+  L3ShieldInfo,
   ModelCatalogEntry,
   OaspSessionTrace,
   OpsAgentRequest,
@@ -48,6 +49,123 @@ import type {
   ToastNotification,
   TopologySnapshot,
 } from '../types/ominix';
+
+export const EMPTY_LIVE_MANIFEST: OpsVersionManifest = {
+  api_version: 'v1',
+  service: 'ominix-api',
+  version: '—',
+  cluster_epoch: 0,
+  ops_loop: {
+    runtime: 'octos',
+    octos_bin: null,
+    octos_api_type: 'openai',
+    enabled: false,
+    primary_model: '—',
+    escalation_model: '—',
+    auto_heal_tier1: false,
+    oasp_socket: null,
+  },
+  streams: [],
+  endpoints: [],
+};
+
+export const EMPTY_LIVE_TOPOLOGY: TopologySnapshot = {
+  api_version: 'v1',
+  cluster_epoch: 0,
+  ts_ms: 0,
+  nodes: [],
+  pods: [],
+  links: [],
+};
+
+export const EMPTY_LIVE_ROUTER_METRICS: KdnRouterMetrics = {
+  total_routed: 0,
+  total_kv_directory_hits: 0,
+  total_hrw_affinity_hits: 0,
+  total_unhealthy_exclusions: 0,
+  total_origin_prefill_offloads: 0,
+};
+
+export const EMPTY_LIVE_DATA_PLANE: KdnDataPlaneMetrics = {
+  prefill_offload_decisions_total: 0,
+  prefill_local_edge_decisions_total: 0,
+  prefill_offloads_succeeded_total: 0,
+  prefill_fallbacks_colocated_total: 0,
+  policy_full_lossless_total: 0,
+  policy_elide_swa_tail_total: 0,
+  policy_asymmetric_wan_total: 0,
+  swa_recompute_hints_total: 0,
+  swa_recompute_tokens_total: 0,
+  kdn_chunks_transferred_total: 0,
+  kdn_chunks_deduplicated_total: 0,
+  kdn_wire_bytes_transferred_total: 0,
+  kdn_raw_bytes_before_compression_total: 0,
+  kdn_compression_bytes_saved_total: 0,
+  l1_hits_total: 0,
+  l15_hits_total: 0,
+  l2_hits_total: 0,
+  l3_hits_total: 0,
+  kv_misses_total: 0,
+};
+
+export const EMPTY_LIVE_TELEMETRY: TelemetrySnapshot = {
+  api_version: 'v1',
+  ts_ms: 0,
+  cluster_epoch: 0,
+  l1_hardware: { nodes: [], pods: [], links: [] },
+  l2_inference: {
+    kdn_replicas: [],
+    cluster_total_loads: 0,
+    cluster_total_evictions: 0,
+    cluster_total_scale_outs: 0,
+    cluster_contention_deferrals: 0,
+    cluster_wired_cap_rejections: 0,
+  },
+  l3_kdn: {
+    total_kv_entries: 0,
+    total_ram_entries: 0,
+    total_disk_entries: 0,
+    total_l3_entries: 0,
+    router_metrics: EMPTY_LIVE_ROUTER_METRICS,
+    data_plane: EMPTY_LIVE_DATA_PLANE,
+    cluster_prefix_affinity_hits: 0,
+    cluster_requests_routed: 0,
+  },
+  l4_agent: {
+    active_responses: 0,
+    stored_responses: 0,
+    oasp: {
+      engine_epoch_id: '—',
+      contexts_total: 0,
+      pinned_contexts: 0,
+      tasks_total: 0,
+      tasks_active: 0,
+      tasks_completed: 0,
+      tasks_failed: 0,
+      tasks_cancelled: 0,
+      groups_total: 0,
+      groups_open: 0,
+    },
+    traces: [],
+  },
+};
+
+export const EMPTY_LIVE_L3_SHIELD: L3ShieldInfo = {
+  configured: false,
+  endpoint: '',
+  bucket: 'Not configured',
+  stored_objects: 0,
+  stored_gb: 0,
+  wan_throughput_mbps: 0,
+  rtt_ms: 0,
+  dedup_ratio: 0,
+  status: 'unconfigured',
+};
+
+export interface PreviousWireSample {
+  ts_ms: number;
+  wire_bytes: number;
+}
 
 export interface ConsoleContextValue {
   mode: ConsoleMode;
@@ -75,7 +193,7 @@ export interface ConsoleContextValue {
   audit: AuditEntry[];
   tools: OpsToolDescriptor[];
   lastCycleReport: OpsLoopCycleReport | null;
-  l3Shield: SimulatedState['l3Shield'];
+  l3Shield: L3ShieldInfo;
 
   // Actions
   refreshAll: () => Promise<void>;
@@ -111,48 +229,91 @@ export interface ConsoleProviderProps {
   disableTick?: boolean;
 }
 
-function appendSeriesFromTelemetry(
+export function appendSeriesFromTelemetry(
   prev: TelemetryTimeSeriesPoint[],
   snap: TelemetrySnapshot,
+  prevSample?: PreviousWireSample | null,
 ): TelemetryTimeSeriesPoint[] {
   const dp = snap.l3_kdn.data_plane;
   const totalHits = dp.l1_hits_total + dp.l15_hits_total + dp.l2_hits_total + dp.l3_hits_total;
   const totalLookups = totalHits + dp.kv_misses_total;
-  const hitPct = totalLookups > 0 ? (totalHits / totalLookups) * 100 : 88.5;
-
-  const avgLat =
-    snap.l2_inference.kdn_replicas.length > 0
-      ? snap.l2_inference.kdn_replicas.reduce((s, r) => s + r.latency_ms, 0) /
-        snap.l2_inference.kdn_replicas.length
-      : 18;
+  const hitPct = totalLookups > 0 ? (totalHits / totalLookups) * 100 : 0;
 
   const pinnedContexts =
     snap.l4_agent.oasp.pinned_contexts ?? snap.l4_agent.oasp.contexts_pinned ?? 0;
   const pinPct =
     snap.l4_agent.oasp.contexts_total > 0
       ? (pinnedContexts / snap.l4_agent.oasp.contexts_total) * 100
-      : 28;
+      : 0;
 
+  const tsMs = snap.ts_ms || Date.now();
+  let kdnTransferMbps = 0;
+  if (prevSample && tsMs > prevSample.ts_ms) {
+    const deltaBytes = Math.max(0, dp.kdn_wire_bytes_transferred_total - prevSample.wire_bytes);
+    const dtSec = (tsMs - prevSample.ts_ms) / 1000;
+    if (dtSec > 0 && deltaBytes > 0) {
+      kdnTransferMbps = (deltaBytes * 8) / dtSec / 1e6;
+    }
+  }
+
+  const l2 = snap.l2_inference;
   const point: TelemetryTimeSeriesPoint = {
-    ts_ms: snap.ts_ms || Date.now(),
-    ttft_p50_ms: Number(Math.max(25, avgLat * 8.5).toFixed(1)),
-    ttft_p95_ms: Number(Math.max(60, avgLat * 18.2).toFixed(1)),
-    ttft_p99_ms: Number(Math.max(95, avgLat * 27.4).toFixed(1)),
-    itl_p50_ms: Number(Math.max(8, avgLat * 0.92).toFixed(1)),
-    itl_p95_ms: Number(Math.max(14, avgLat * 1.48).toFixed(1)),
-    itl_p99_ms: Number(Math.max(20, avgLat * 2.05).toFixed(1)),
-    e2e_p50_s: Number(Math.max(0.8, avgLat * 0.14).toFixed(2)),
-    e2e_p95_s: Number(Math.max(1.8, avgLat * 0.31).toFixed(2)),
-    e2e_p99_s: Number(Math.max(2.9, avgLat * 0.46).toFixed(2)),
-    dspark_tok_per_step: 3.35,
-    apc_prefix_hit_pct: Number(hitPct.toFixed(1)),
-    kdn_transfer_mbps: Number(
-      Math.max(120, (dp.kdn_wire_bytes_transferred_total / (1024 * 1024)) % 8200).toFixed(0),
-    ),
-    swa_recompute_ms: dp.swa_recompute_hints_total > 0 ? 11.4 : 0,
-    pin_occupancy_pct: Number(Math.min(100, pinPct).toFixed(1)),
+    ts_ms: tsMs,
+    ttft_p50_ms: Number((l2.ttft_p50_ms ?? 0).toFixed(1)),
+    ttft_p95_ms: Number((l2.ttft_p95_ms ?? 0).toFixed(1)),
+    ttft_p99_ms: Number((l2.ttft_p99_ms ?? 0).toFixed(1)),
+    itl_p50_ms: Number((l2.itl_p50_ms ?? 0).toFixed(1)),
+    itl_p95_ms: Number((l2.itl_p95_ms ?? 0).toFixed(1)),
+    itl_p99_ms: Number((l2.itl_p99_ms ?? 0).toFixed(1)),
+    e2e_p50_s: Number((l2.e2e_p50_s ?? 0).toFixed(2)),
+    e2e_p95_s: Number((l2.e2e_p95_s ?? 0).toFixed(2)),
+    e2e_p99_s: Number((l2.e2e_p99_s ?? 0).toFixed(2)),
+    dspark_tok_per_step: Number((l2.dspark_tok_per_step ?? 0).toFixed(2)),
+    apc_prefix_hit_pct: Number((l2.apc_prefix_hit_pct ?? hitPct).toFixed(1)),
+    kdn_transfer_mbps: Number(Math.max(0, kdnTransferMbps).toFixed(2)),
+    swa_recompute_ms: Number((dp.swa_recompute_ms ?? 0).toFixed(1)),
+    pin_occupancy_pct: Number(Math.max(0, Math.min(100, pinPct)).toFixed(1)),
   };
   return [...prev.slice(-39), point];
+}
+
+export function deriveLiveL3Shield(
+  telemetry: TelemetrySnapshot | null,
+  dataPlane: KdnDataPlaneMetrics | null,
+  topology: TopologySnapshot | null,
+  series: TelemetryTimeSeriesPoint[],
+): L3ShieldInfo {
+  const dp = dataPlane ?? telemetry?.l3_kdn.data_plane ?? null;
+  const totalL3Entries = telemetry?.l3_kdn.total_l3_entries ?? 0;
+  const l3Hits = dp?.l3_hits_total ?? 0;
+  if (!dp || (l3Hits === 0 && totalL3Entries === 0)) {
+    return EMPTY_LIVE_L3_SHIELD;
+  }
+
+  const dedupRatio =
+    dp.kdn_wire_bytes_transferred_total > 0
+      ? Number(
+          (
+            dp.kdn_raw_bytes_before_compression_total / dp.kdn_wire_bytes_transferred_total
+          ).toFixed(2),
+        )
+      : 0;
+  const shieldLink = topology?.links.find(
+    (l) => l.to_node.includes('l3') || l.from_node.includes('l3'),
+  );
+  const latestRate = series[series.length - 1]?.kdn_transfer_mbps ?? 0;
+
+  return {
+    configured: true,
+    endpoint: 'live-l3-origin-shield',
+    bucket: 'l3-origin-shield',
+    stored_objects: totalL3Entries,
+    stored_gb: Number((dp.kdn_wire_bytes_transferred_total / 1024 ** 3).toFixed(2)),
+    wan_throughput_mbps: latestRate,
+    rtt_ms: shieldLink?.rtt_ms ?? 0,
+    dedup_ratio: dedupRatio,
+    status: 'ready',
+  };
 }
 
 export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
@@ -193,7 +354,7 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
     [],
   );
 
-  // Live mode snapshots (initialized from sim baseline types until live loads)
+  // Live mode snapshots — strictly isolated from simState (zero demo fallback!)
   const [liveManifest, setLiveManifest] = useState<OpsVersionManifest | null>(null);
   const [liveTopology, setLiveTopology] = useState<TopologySnapshot | null>(null);
   const [liveModels, setLiveModels] = useState<ModelCatalogEntry[] | null>(null);
@@ -207,6 +368,15 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
   const [liveAudit, setLiveAudit] = useState<AuditEntry[] | null>(null);
   const [liveTools, setLiveTools] = useState<OpsToolDescriptor[] | null>(null);
   const [liveLastCycle, setLiveLastCycle] = useState<OpsLoopCycleReport | null>(null);
+  const prevLiveWireRef = useRef<PreviousWireSample | null>(null);
+
+  const recordLiveTelemetrySample = useCallback((snap: TelemetrySnapshot) => {
+    const prevSample = prevLiveWireRef.current;
+    const tsMs = snap.ts_ms || Date.now();
+    const wireBytes = snap.l3_kdn.data_plane.kdn_wire_bytes_transferred_total;
+    prevLiveWireRef.current = { ts_ms: tsMs, wire_bytes: wireBytes };
+    setLiveSeries((prev) => appendSeriesFromTelemetry(prev, snap, prevSample));
+  }, []);
 
   const client = useMemo(
     () =>
@@ -262,11 +432,11 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
         setLiveDataPlane(tel.l3_kdn.data_plane);
       }
       setLiveTelemetry(tel);
-      setLiveSeries((prev) => appendSeriesFromTelemetry(prev, tel));
+      recordLiveTelemetrySample(tel);
       setLiveIncidents(incs);
       setLiveApprovals(aprs);
       setLiveAudit(aud);
-      if (tls.length > 0) setLiveTools(tls);
+      setLiveTools(tls);
       setLastSyncMs(Date.now());
       setConnectionState((prev) =>
         prev === 'connected_sse' || prev === 'connected_ws' ? prev : 'polling',
@@ -276,7 +446,7 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
       setLiveError(msg);
       setConnectionState('offline');
     }
-  }, [client]);
+  }, [client, recordLiveTelemetrySample]);
 
   const setMode = useCallback(
     (next: ConsoleMode) => {
@@ -285,6 +455,8 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
         setConnectionState('simulated');
         setLiveError(null);
       } else {
+        prevLiveWireRef.current = null;
+        setLiveSeries([]);
         setConnectionState('connecting');
       }
     },
@@ -361,7 +533,7 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
             setLiveReplicas(snap.l2_inference.kdn_replicas);
             setLiveRouterMetrics(snap.l3_kdn.router_metrics);
             setLiveDataPlane(snap.l3_kdn.data_plane);
-            setLiveSeries((prev) => appendSeriesFromTelemetry(prev, snap));
+            recordLiveTelemetrySample(snap);
             setLastSyncMs(Date.now());
           } else if (frame.kind === 'ops_event' && frame.payload) {
             applyOpsEvent(frame.payload as OpsEvent);
@@ -373,7 +545,7 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
             setLiveReplicas(snap.l2_inference.kdn_replicas);
             setLiveRouterMetrics(snap.l3_kdn.router_metrics);
             setLiveDataPlane(snap.l3_kdn.data_plane);
-            setLiveSeries((prev) => appendSeriesFromTelemetry(prev, snap));
+            recordLiveTelemetrySample(snap);
             setLastSyncMs(Date.now());
           }
         },
@@ -413,7 +585,7 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
         h.close();
       }
     };
-  }, [mode, client, refreshLive]);
+  }, [mode, client, refreshLive, recordLiveTelemetrySample]);
 
   const refreshAll = useCallback(async () => {
     if (mode === 'demo') {
@@ -632,6 +804,11 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
 
   const isLive = mode === 'live';
 
+  const liveL3Shield = useMemo(
+    () => deriveLiveL3Shield(liveTelemetry, liveDataPlane, liveTopology, liveSeries),
+    [liveTelemetry, liveDataPlane, liveTopology, liveSeries],
+  );
+
   const value: ConsoleContextValue = {
     mode,
     setMode,
@@ -642,21 +819,21 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
     connectionState,
     lastSyncMs,
     liveError,
-    manifest: (isLive && liveManifest) || simState.manifest,
-    topology: (isLive && liveTopology) || simState.topology,
-    models: (isLive && liveModels) || simState.models,
-    replicas: (isLive && liveReplicas) || simState.replicas,
-    routerMetrics: (isLive && liveRouterMetrics) || simState.routerMetrics,
-    dataPlane: (isLive && liveDataPlane) || simState.dataPlane,
-    telemetry: (isLive && liveTelemetry) || simState.telemetry,
-    series: isLive && liveSeries.length > 0 ? liveSeries : simState.series,
-    traces: simState.traces,
-    incidents: (isLive && liveIncidents) || simState.incidents,
-    approvals: (isLive && liveApprovals) || simState.approvals,
-    audit: (isLive && liveAudit) || simState.audit,
-    tools: (isLive && liveTools) || simState.tools,
+    manifest: isLive ? (liveManifest ?? EMPTY_LIVE_MANIFEST) : simState.manifest,
+    topology: isLive ? (liveTopology ?? EMPTY_LIVE_TOPOLOGY) : simState.topology,
+    models: isLive ? (liveModels ?? []) : simState.models,
+    replicas: isLive ? (liveReplicas ?? []) : simState.replicas,
+    routerMetrics: isLive ? (liveRouterMetrics ?? EMPTY_LIVE_ROUTER_METRICS) : simState.routerMetrics,
+    dataPlane: isLive ? (liveDataPlane ?? EMPTY_LIVE_DATA_PLANE) : simState.dataPlane,
+    telemetry: isLive ? (liveTelemetry ?? EMPTY_LIVE_TELEMETRY) : simState.telemetry,
+    series: isLive ? liveSeries : simState.series,
+    traces: isLive ? (liveTelemetry?.l4_agent?.traces ?? []) : simState.traces,
+    incidents: isLive ? (liveIncidents ?? []) : simState.incidents,
+    approvals: isLive ? (liveApprovals ?? []) : simState.approvals,
+    audit: isLive ? (liveAudit ?? []) : simState.audit,
+    tools: isLive ? (liveTools ?? []) : simState.tools,
     lastCycleReport: isLive ? liveLastCycle : simState.lastCycleReport,
-    l3Shield: simState.l3Shield,
+    l3Shield: isLive ? liveL3Shield : simState.l3Shield,
     refreshAll,
     fetchPrometheusMetrics,
     cordonNode,

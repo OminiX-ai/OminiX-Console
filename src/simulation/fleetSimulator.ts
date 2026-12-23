@@ -5,6 +5,7 @@ import type {
   KdnDataPlaneMetrics,
   KdnReplicaSnapshot,
   KdnRouterMetrics,
+  L3ShieldInfo,
   ModelCatalogEntry,
   ModelLoadResponse,
   NodeActionResponse,
@@ -40,16 +41,7 @@ export interface SimulatedState {
   audit: AuditEntry[];
   tools: OpsToolDescriptor[];
   lastCycleReport: OpsLoopCycleReport | null;
-  l3Shield: {
-    endpoint: string;
-    bucket: string;
-    stored_objects: number;
-    stored_gb: number;
-    wan_throughput_mbps: number;
-    rtt_ms: number;
-    dedup_ratio: number;
-    status: 'ready' | 'degraded';
-  };
+  l3Shield: L3ShieldInfo;
 }
 
 let simSeq = 100;
@@ -2022,6 +2014,7 @@ export function createInitialSimulatedState(): SimulatedState {
     tools: getCanonicalOpsTools(),
     lastCycleReport: null,
     l3Shield: {
+      configured: true,
       endpoint: 's3://ominix-kdn-shield.r2.cloudflarestorage.com',
       bucket: 'ominix-lmkdn001-prod',
       stored_objects: 18_420,

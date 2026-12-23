@@ -13,34 +13,57 @@ export const KdnPrefillView: React.FC = () => {
     dataPlane.l15_hits_total +
     dataPlane.l2_hits_total +
     dataPlane.l3_hits_total;
-  const totalLookups = Math.max(1, totalHits + dataPlane.kv_misses_total);
+  const rawTotalLookups = totalHits + dataPlane.kv_misses_total;
 
-  const l1Pct = (dataPlane.l1_hits_total / totalLookups) * 100;
-  const l15Pct = (dataPlane.l15_hits_total / totalLookups) * 100;
-  const l2Pct = (dataPlane.l2_hits_total / totalLookups) * 100;
-  const l3Pct = (dataPlane.l3_hits_total / totalLookups) * 100;
-  const missPct = (dataPlane.kv_misses_total / totalLookups) * 100;
-  const overallHitPct = (totalHits / totalLookups) * 100;
+  const l1Pct = rawTotalLookups > 0 ? (dataPlane.l1_hits_total / rawTotalLookups) * 100 : 0;
+  const l15Pct = rawTotalLookups > 0 ? (dataPlane.l15_hits_total / rawTotalLookups) * 100 : 0;
+  const l2Pct = rawTotalLookups > 0 ? (dataPlane.l2_hits_total / rawTotalLookups) * 100 : 0;
+  const l3Pct = rawTotalLookups > 0 ? (dataPlane.l3_hits_total / rawTotalLookups) * 100 : 0;
+  const missPct = rawTotalLookups > 0 ? (dataPlane.kv_misses_total / rawTotalLookups) * 100 : 0;
+  const overallHitPct = rawTotalLookups > 0 ? (totalHits / rawTotalLookups) * 100 : 0;
 
   const compressionRatio =
     dataPlane.kdn_wire_bytes_transferred_total > 0
       ? dataPlane.kdn_raw_bytes_before_compression_total /
         dataPlane.kdn_wire_bytes_transferred_total
-      : 4.26;
+      : 0;
 
   const latest = series[series.length - 1];
-  const transferMbps = latest?.kdn_transfer_mbps ?? 6480;
-  const swaRecomputeMs = latest?.swa_recompute_ms ?? 11.4;
-  const pinOccPct = latest?.pin_occupancy_pct ?? 34.2;
-  const evictablePct = Math.max(0, Math.min(100 - pinOccPct, 48.5));
+  const transferMbps = latest?.kdn_transfer_mbps ?? 0;
+  const swaRecomputeMs = latest?.swa_recompute_ms ?? 0;
+  const pinOccPct = latest?.pin_occupancy_pct ?? 0;
+  const pinnedContexts =
+    telemetry.l4_agent.oasp.pinned_contexts ?? telemetry.l4_agent.oasp.contexts_pinned ?? 0;
+  const totalContexts = telemetry.l4_agent.oasp.contexts_total;
+  const evictablePct =
+    totalContexts > 0
+      ? Math.max(0, Math.min(100 - pinOccPct, ((totalContexts - pinnedContexts) / totalContexts) * 70))
+      : 0;
   const freeKvPct = Math.max(0, 100 - pinOccPct - evictablePct);
 
-  const totalPolicy = Math.max(
-    1,
+  const rawTotalPolicy =
     dataPlane.policy_full_lossless_total +
-      dataPlane.policy_elide_swa_tail_total +
-      dataPlane.policy_asymmetric_wan_total,
-  );
+    dataPlane.policy_elide_swa_tail_total +
+    dataPlane.policy_asymmetric_wan_total;
+  const policyPct = (n: number) =>
+    rawTotalPolicy > 0 ? ((n / rawTotalPolicy) * 100).toFixed(0) : '0';
+
+  const originReplicas = replicas.filter((r) => r.role === 'origin_prefill');
+  const edgeReplicas = replicas.filter((r) => r.role !== 'origin_prefill');
+  const originSubtitle =
+    originReplicas.length > 0
+      ? originReplicas
+          .map((r) => r.node_id)
+          .slice(0, 3)
+          .join(', ')
+      : 'No origin_prefill replicas';
+  const edgeSubtitle =
+    edgeReplicas.length > 0
+      ? edgeReplicas
+          .map((r) => `${r.node_id} (${r.arch})`)
+          .slice(0, 2)
+          .join(', ')
+      : 'No edge/colocated replicas';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -54,7 +77,7 @@ export const KdnPrefillView: React.FC = () => {
             {overallHitPct.toFixed(1)}%
           </div>
           <div className="kpi-sub">
-            {formatNumber(totalHits)} hits / {formatNumber(totalLookups)} lookups
+            {formatNumber(totalHits)} hits / {formatNumber(rawTotalLookups)} lookups
           </div>
         </div>
         <div className="kpi-card">
@@ -62,10 +85,12 @@ export const KdnPrefillView: React.FC = () => {
             Origin → Edge KV Throughput <Zap size={13} />
           </div>
           <div className="kpi-value" style={{ color: '#67e8f9' }}>
-            {(transferMbps / 8).toFixed(0)} <span style={{ fontSize: 13 }}>MB/s</span>
+            {(transferMbps / 8).toFixed(transferMbps > 0 && transferMbps < 8 ? 1 : 0)}{' '}
+            <span style={{ fontSize: 13 }}>MB/s</span>
           </div>
           <div className="kpi-sub">
-            {transferMbps} Mbps · {formatNumber(dataPlane.prefill_offloads_succeeded_total)} offloads OK
+            {transferMbps > 0 ? `${transferMbps.toFixed(1)} Mbps` : '0 Mbps (idle)'} ·{' '}
+            {formatNumber(dataPlane.prefill_offloads_succeeded_total)} offloads OK
           </div>
         </div>
         <div className="kpi-card">
@@ -73,7 +98,7 @@ export const KdnPrefillView: React.FC = () => {
             Compression Ratio <HardDrive size={13} />
           </div>
           <div className="kpi-value" style={{ color: '#c4b5fd' }}>
-            {compressionRatio.toFixed(2)}×
+            {compressionRatio > 0 ? `${compressionRatio.toFixed(2)}×` : '—'}
           </div>
           <div className="kpi-sub">
             NVFP4/MXFP4 + Bitplane · saved {formatBytes(dataPlane.kdn_compression_bytes_saved_total)}
@@ -106,17 +131,17 @@ export const KdnPrefillView: React.FC = () => {
           </div>
           <div className="chip-row">
             <StatusBadge
-              label={`ElideSwaTail ${((dataPlane.policy_elide_swa_tail_total / totalPolicy) * 100).toFixed(0)}%`}
+              label={`ElideSwaTail ${policyPct(dataPlane.policy_elide_swa_tail_total)}%`}
               tone="cyan"
               mono
             />
             <StatusBadge
-              label={`FullLossless ${((dataPlane.policy_full_lossless_total / totalPolicy) * 100).toFixed(0)}%`}
+              label={`FullLossless ${policyPct(dataPlane.policy_full_lossless_total)}%`}
               tone="violet"
               mono
             />
             <StatusBadge
-              label={`AsymmetricWan ${((dataPlane.policy_asymmetric_wan_total / totalPolicy) * 100).toFixed(0)}%`}
+              label={`AsymmetricWan ${policyPct(dataPlane.policy_asymmetric_wan_total)}%`}
               tone="amber"
               mono
             />
@@ -141,10 +166,10 @@ export const KdnPrefillView: React.FC = () => {
               stroke="rgba(167, 139, 250, 0.55)"
             />
             <text x="36" y="52" fill="#c4b5fd" fontSize="12" fontWeight="700" fontFamily="var(--font-mono)">
-              ORIGIN PREFILL (910B)
+              ORIGIN PREFILL
             </text>
             <text x="36" y="72" fill="#cbd5e1" fontSize="10.5" fontFamily="var(--font-mono)">
-              EP16 910B1 + 910B2 Pods
+              {originSubtitle}
             </text>
             <text x="36" y="96" fill="#9fb0c8" fontSize="10" fontFamily="var(--font-mono)">
               cold prompts ≥ 8K tok
@@ -173,10 +198,10 @@ export const KdnPrefillView: React.FC = () => {
               LMKDN-TCP-V1 WIRE PIPELINE
             </text>
             <text x="331" y="70" fill="#eef4fc" fontSize="10.5" fontFamily="var(--font-mono)">
-              NVFP4 / MXFP4 + Bitplane ({compressionRatio.toFixed(2)}×)
+              NVFP4 / MXFP4 + Bitplane ({compressionRatio > 0 ? `${compressionRatio.toFixed(2)}×` : 'idle'})
             </text>
             <text x="331" y="90" fill="#6ee7b7" fontSize="10" fontFamily="var(--font-mono)">
-              wire: {formatBytes(dataPlane.kdn_wire_bytes_transferred_total)} ({(transferMbps / 8).toFixed(0)} MB/s)
+              wire: {formatBytes(dataPlane.kdn_wire_bytes_transferred_total)} ({transferMbps > 0 ? `${(transferMbps / 8).toFixed(0)} MB/s` : '0 Mbps idle'})
             </text>
             <text x="331" y="108" fill="#fcd34d" fontSize="10" fontFamily="var(--font-mono)">
               dedup skipped: {formatNumber(dataPlane.kdn_chunks_deduplicated_total)} chunks
@@ -189,17 +214,22 @@ export const KdnPrefillView: React.FC = () => {
               width="290"
               height="64"
               rx="9"
-              fill="rgba(245, 158, 11, 0.08)"
-              stroke="rgba(245, 158, 11, 0.5)"
+              fill={l3Shield.configured ? 'rgba(245, 158, 11, 0.08)' : 'rgba(148, 163, 184, 0.05)'}
+              stroke={l3Shield.configured ? 'rgba(245, 158, 11, 0.5)' : 'rgba(148, 163, 184, 0.35)'}
+              strokeDasharray={l3Shield.configured ? undefined : '4 3'}
             />
-            <text x="331" y="164" fill="#fcd34d" fontSize="11" fontWeight="700" fontFamily="var(--font-mono)">
-              L3 S3/R2 ORIGIN SHIELD ({l3Shield.bucket})
+            <text x="331" y="164" fill={l3Shield.configured ? '#fcd34d' : '#cbd5e1'} fontSize="11" fontWeight="700" fontFamily="var(--font-mono)">
+              {l3Shield.configured
+                ? `L3 S3/R2 ORIGIN SHIELD (${l3Shield.bucket})`
+                : 'L3 ObjectShield: Not configured'}
             </text>
             <text x="331" y="184" fill="#cbd5e1" fontSize="10" fontFamily="var(--font-mono)">
-              L3 warm hits: {formatNumber(dataPlane.l3_hits_total)} · {l3Shield.stored_gb} GiB · {l3Shield.rtt_ms}ms WAN
+              {l3Shield.configured
+                ? `L3 warm hits: ${formatNumber(dataPlane.l3_hits_total)} · ${l3Shield.stored_gb} GiB · ${l3Shield.rtt_ms}ms WAN`
+                : '0 objects stored · L3 origin shield idle'}
             </text>
 
-            {/* Edge Mac Studio Decode Box */}
+            {/* Edge Decode Box */}
             <rect
               x="675"
               y="26"
@@ -210,10 +240,10 @@ export const KdnPrefillView: React.FC = () => {
               stroke="rgba(16, 185, 129, 0.55)"
             />
             <text x="691" y="52" fill="#6ee7b7" fontSize="12" fontWeight="700" fontFamily="var(--font-mono)">
-              EDGE DECODE (MAC STUDIO)
+              EDGE / COLOCATED DECODE
             </text>
             <text x="691" y="72" fill="#cbd5e1" fontSize="10.5" fontFamily="var(--font-mono)">
-              ms001..ms004 MLX TP4 / Qwen4
+              {edgeSubtitle}
             </text>
             <text x="691" y="96" fill="#67e8f9" fontSize="10.5" fontFamily="var(--font-mono)">
               SWA-128 tail recompute: {swaRecomputeMs.toFixed(1)} ms
@@ -384,7 +414,14 @@ export const KdnPrefillView: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {replicas.map((r) => (
+              {replicas.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="muted-text" style={{ textAlign: 'center', padding: 18 }}>
+                    No KV directory replicas reported yet.
+                  </td>
+                </tr>
+              ) : (
+                replicas.map((r) => (
                 <tr key={r.replica_id}>
                   <td className="mono" style={{ fontWeight: 600 }}>
                     {r.replica_id}
@@ -415,7 +452,7 @@ export const KdnPrefillView: React.FC = () => {
                     {r.active_slots}/{r.max_slots}
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>

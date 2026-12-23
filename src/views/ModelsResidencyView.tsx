@@ -86,14 +86,14 @@ export const ModelsResidencyView: React.FC = () => {
   const getCellState = (model: ModelCatalogEntry, nodeId: string) => {
     const node = topology.nodes.find((n) => n.node_id === nodeId);
     if (!node) return { label: '—', cls: 'hm-empty' };
-    const worker = node.workers.find((w) => w.model_id === model.model_id);
+    const worker = (node.workers ?? []).find((w) => w.model_id === model.model_id);
     if (worker) {
       if (worker.state === 'starting') return { label: 'WARMING', cls: 'hm-warming' };
       return { label: `READY (${worker.active_slots})`, cls: 'hm-ready' };
     }
     const onDisk =
-      model.disk_nodes.includes(nodeId) ||
-      node.disk_models.some((dm) => dm.model_id === model.model_id);
+      (model.disk_nodes ?? []).includes(nodeId) ||
+      (node.disk_models ?? []).some((dm) => dm.model_id === model.model_id);
     if (onDisk) return { label: 'DISK', cls: 'hm-disk' };
     return { label: '·', cls: 'hm-empty' };
   };
@@ -197,7 +197,16 @@ export const ModelsResidencyView: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredModels.map((model) => (
+              {filteredModels.length === 0 ? (
+                <tr>
+                  <td colSpan={Math.max(2, topology.nodes.length + 1)} className="muted-text" style={{ textAlign: 'center', padding: 18 }}>
+                    {models.length === 0
+                      ? 'No models reported by control plane yet.'
+                      : 'No models match active modality / QoS filters.'}
+                  </td>
+                </tr>
+              ) : (
+                filteredModels.map((model) => (
                 <tr key={model.model_id}>
                   <td>
                     <div style={{ fontWeight: 600 }}>{model.display_name}</div>
@@ -214,7 +223,7 @@ export const ModelsResidencyView: React.FC = () => {
                     );
                   })}
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>
@@ -246,7 +255,16 @@ export const ModelsResidencyView: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {filteredModels.map((m) => (
+              {filteredModels.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="muted-text" style={{ textAlign: 'center', padding: 18 }}>
+                    {models.length === 0
+                      ? 'No models reported by control plane yet.'
+                      : 'No models match active modality / QoS filters.'}
+                  </td>
+                </tr>
+              ) : (
+                filteredModels.map((m) => (
                 <tr key={m.model_id}>
                   <td>
                     <div style={{ fontWeight: 600 }}>{m.display_name}</div>
@@ -305,7 +323,7 @@ export const ModelsResidencyView: React.FC = () => {
                     </div>
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>

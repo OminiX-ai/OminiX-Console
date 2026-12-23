@@ -469,7 +469,10 @@ export const AiopsCommandView: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {incidents.map((inc) => {
+          {incidents.length === 0 ? (
+            <p className="muted-text">No live or historical incidents recorded.</p>
+          ) : (
+            incidents.map((inc) => {
             const seenPhases = new Set(inc.timeline.map((t) => t.phase.toLowerCase()));
             return (
               <div key={inc.incident_id} className="incident-card">
@@ -533,7 +536,7 @@ export const AiopsCommandView: React.FC = () => {
                 </ul>
               </div>
             );
-          })}
+          }))}
         </div>
       </section>
 
@@ -575,7 +578,10 @@ export const AiopsCommandView: React.FC = () => {
               marginBottom: 12,
             }}
           >
-            {filteredTools.map((tool) => (
+            {filteredTools.length === 0 ? (
+              <p className="muted-text">No Ops tools loaded.</p>
+            ) : (
+              filteredTools.map((tool) => (
               <button
                 key={tool.name}
                 type="button"
@@ -592,7 +598,7 @@ export const AiopsCommandView: React.FC = () => {
                 </span>
                 <StatusBadge label={tierShortLabel(tool.tier)} tone={tierTone(tool.tier)} mono />
               </button>
-            ))}
+            )))}
           </div>
 
           {activeTool && (
@@ -674,7 +680,14 @@ export const AiopsCommandView: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {audit.map((entry) => (
+                {audit.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="muted-text" style={{ textAlign: 'center', padding: 18 }}>
+                      No audit log entries recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  audit.map((entry) => (
                   <tr key={entry.audit_id}>
                     <td>
                       <div className="mono" style={{ fontSize: 11.5 }}>
@@ -713,7 +726,7 @@ export const AiopsCommandView: React.FC = () => {
                       />
                     </td>
                   </tr>
-                ))}
+                )))}
               </tbody>
             </table>
           </div>

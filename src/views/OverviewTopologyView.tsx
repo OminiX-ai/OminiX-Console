@@ -141,6 +141,30 @@ export const OverviewTopologyView: React.FC = () => {
   const totalMemGb = topology.nodes.reduce((s, n) => s + n.memory.total_gb, 0);
   const totalWiredGb = topology.nodes.reduce((s, n) => s + n.memory.wired_gb, 0);
   const readyNodes = topology.nodes.filter((n) => n.state === 'ready').length;
+  const archSummary = useMemo(() => {
+    const chips = Array.from(
+      new Set(topology.nodes.map((n) => n.hardware.chip).filter(Boolean)),
+    );
+    return chips.length > 0 ? chips.slice(0, 3).join(' · ') : 'No accelerators reported';
+  }, [topology.nodes]);
+
+  const linkBadges = useMemo(() => {
+    if (topology.links.length === 0) return [];
+    const badges: Array<{ label: string; tone: 'violet' | 'cyan' | 'emerald' | 'amber' }> = [];
+    if (topology.links.some((l) => l.bandwidth_gbps >= 400)) {
+      badges.push({ label: '184.6 GB/s RoCE', tone: 'violet' });
+    }
+    if (topology.links.some((l) => l.label?.includes('10GbE') || (l.bandwidth_gbps >= 8 && l.bandwidth_gbps < 25))) {
+      badges.push({ label: '10GbE LAN', tone: 'cyan' });
+    }
+    if (topology.links.some((l) => l.label?.includes('TB5') || (l.bandwidth_gbps >= 40 && l.bandwidth_gbps < 400))) {
+      badges.push({ label: 'TB5 80Gb/s', tone: 'emerald' });
+    }
+    if (topology.links.some((l) => l.to_node === 'l3-r2-shield' || l.rtt_ms >= 10)) {
+      badges.push({ label: 'WAN · S3/R2', tone: 'amber' });
+    }
+    return badges;
+  }, [topology.links]);
 
   const runNodeOp = async (key: string, fn: () => Promise<void>) => {
     setBusyAction(key);
@@ -178,7 +202,7 @@ export const OverviewTopologyView: React.FC = () => {
             {readyNodes}/{topology.nodes.length}
           </div>
           <div className="kpi-sub">
-            {topology.pods.length} RoCE EP16 Pod(s) · epoch #{topology.cluster_epoch}
+            {topology.pods.length} RoCE Pod(s) · epoch #{topology.cluster_epoch}
           </div>
         </div>
         <div className="kpi-card">
@@ -186,7 +210,7 @@ export const OverviewTopologyView: React.FC = () => {
             Total Accelerators <Cpu size={13} />
           </div>
           <div className="kpi-value">{totalDevices}</div>
-          <div className="kpi-sub">Ascend 910B · Apple Silicon · H100</div>
+          <div className="kpi-sub">{archSummary}</div>
         </div>
         <div className="kpi-card">
           <div className="kpi-label">
@@ -201,11 +225,15 @@ export const OverviewTopologyView: React.FC = () => {
         </div>
         <div className="kpi-card">
           <div className="kpi-label">
-            L3 S3/R2 Origin Shield <Network size={13} />
+            L3 ObjectShield <Network size={13} />
           </div>
-          <div className="kpi-value">{l3Shield.stored_gb.toFixed(1)} GiB</div>
+          <div className="kpi-value">
+            {l3Shield.configured ? `${l3Shield.stored_gb.toFixed(1)} GiB` : 'Not configured'}
+          </div>
           <div className="kpi-sub">
-            {l3Shield.stored_objects.toLocaleString()} LMKDN001 chunks · {l3Shield.rtt_ms}ms WAN
+            {l3Shield.configured
+              ? `${l3Shield.stored_objects.toLocaleString()} LMKDN001 chunks · ${l3Shield.rtt_ms}ms WAN`
+              : 'L3 ObjectShield: Not configured (0 objects)'}
           </div>
         </div>
       </div>
@@ -223,10 +251,13 @@ export const OverviewTopologyView: React.FC = () => {
               </p>
             </div>
             <div className="chip-row">
-              <StatusBadge label="184.6 GB/s RoCE" tone="violet" mono />
-              <StatusBadge label="10GbE LAN" tone="cyan" mono />
-              <StatusBadge label="TB5 80Gb/s" tone="emerald" mono />
-              <StatusBadge label="WAN · S3/R2" tone="amber" mono />
+              {linkBadges.length > 0 ? (
+                linkBadges.map((b) => (
+                  <StatusBadge key={b.label} label={b.label} tone={b.tone} mono />
+                ))
+              ) : (
+                <StatusBadge label="No inter-node links measured" tone="slate" mono />
+              )}
             </div>
           </div>
 
@@ -448,10 +479,69 @@ export const OverviewTopologyView: React.FC = () => {
                 );
               })}
 
+              {/* Empty topology notice */}
+              {topology.nodes.length === 0 && (
+                <text
+                  x="355"
+                  y="228"
+                  textAnchor="middle"
+                  fill="#697c98"
+                  fontSize="12"
+                  fontFamily="var(--font-mono)"
+                >
+                  No cluster nodes registered yet
+                </text>
+              )}
+
               {/* L3 S3/R2 Origin Shield Node */}
               {(() => {
                 const p = positions.get('l3-r2-shield');
                 if (!p) return null;
+                if (!l3Shield.configured) {
+                  return (
+                    <g>
+                      <rect
+                        x={p.x}
+                        y={p.y}
+                        width={p.w}
+                        height={p.h}
+                        rx="10"
+                        fill="rgba(148, 163, 184, 0.05)"
+                        stroke="rgba(148, 163, 184, 0.35)"
+                        strokeWidth="1.2"
+                        strokeDasharray="5 4"
+                      />
+                      <text
+                        x={p.x + 14}
+                        y={p.y + 30}
+                        fill="#cbd5e1"
+                        fontSize="11.5"
+                        fontWeight="700"
+                        fontFamily="var(--font-mono)"
+                      >
+                        L3 OBJECTSHIELD
+                      </text>
+                      <text
+                        x={p.x + 14}
+                        y={p.y + 54}
+                        fill="#9fb0c8"
+                        fontSize="10.5"
+                        fontFamily="var(--font-mono)"
+                      >
+                        Not configured
+                      </text>
+                      <text
+                        x={p.x + 14}
+                        y={p.y + 76}
+                        fill="#697c98"
+                        fontSize="10"
+                        fontFamily="var(--font-mono)"
+                      >
+                        0 objects · 0 Mbps (idle)
+                      </text>
+                    </g>
+                  );
+                }
                 return (
                   <g>
                     <rect
@@ -751,27 +841,31 @@ export const OverviewTopologyView: React.FC = () => {
                 <div className="kpi-label" style={{ marginBottom: 6 }}>
                   Local Disk Models ({selectedNode.disk_models.length})
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  {selectedNode.disk_models.map((dm) => (
-                    <div
-                      key={`${dm.model_id}-${dm.path}`}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontSize: 11.5,
-                        padding: '5px 8px',
-                        borderRadius: 5,
-                        background: 'var(--bg-well)',
-                      }}
-                    >
-                      <span className="mono">{dm.model_id}</span>
-                      <span className="mono muted-text">
-                        {formatBytes(dm.size_bytes)} · ctx {formatContextTokens(dm.context_window)}
-                        {dm.has_vision ? ' · V' : ''}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                {selectedNode.disk_models.length === 0 ? (
+                  <p className="muted-text">No local disk models reported by node agent.</p>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {selectedNode.disk_models.map((dm) => (
+                      <div
+                        key={`${dm.model_id}-${dm.path}`}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          fontSize: 11.5,
+                          padding: '5px 8px',
+                          borderRadius: 5,
+                          background: 'var(--bg-well)',
+                        }}
+                      >
+                        <span className="mono">{dm.model_id}</span>
+                        <span className="mono muted-text">
+                          {formatBytes(dm.size_bytes)} · ctx {formatContextTokens(dm.context_window)}
+                          {dm.has_vision ? ' · V' : ''}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           ) : (
@@ -801,7 +895,14 @@ export const OverviewTopologyView: React.FC = () => {
               </tr>
             </thead>
             <tbody>
-              {topology.nodes.map((n) => (
+              {topology.nodes.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="muted-text" style={{ textAlign: 'center', padding: 18 }}>
+                    No cluster nodes registered yet.
+                  </td>
+                </tr>
+              ) : (
+                topology.nodes.map((n) => (
                 <tr
                   key={n.node_id}
                   className={`clickable ${selectedNode?.node_id === n.node_id ? 'selected-row' : ''}`}
@@ -838,7 +939,7 @@ export const OverviewTopologyView: React.FC = () => {
                   <td className="mono">{n.workers.length}</td>
                   <td className="mono">{n.disk_models.length}</td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
         </div>

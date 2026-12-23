@@ -39,8 +39,9 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
   const plotH = height - padTop - padBottom;
 
   const allVals = series.flatMap((s) => s.values).filter((v) => Number.isFinite(v));
-  const computedMin = minY !== undefined ? minY : Math.min(0, ...allVals);
-  const rawMax = maxY !== undefined ? maxY : Math.max(1, ...allVals);
+  const hasData = allVals.length > 0;
+  const computedMin = minY !== undefined ? minY : hasData ? Math.min(0, ...allVals) : 0;
+  const rawMax = maxY !== undefined ? maxY : hasData ? Math.max(1, ...allVals) : 1;
   const computedMax = rawMax <= computedMin ? computedMin + 1 : rawMax * 1.08;
 
   const yFor = (v: number) => {
@@ -69,7 +70,20 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
           {subtitle && <p className="chart-subtitle">{subtitle}</p>}
         </div>
         <div className="chart-legend">
-          {series.map((s) => {
+          {!hasData && (
+          <text
+            x={padLeft + plotW / 2}
+            y={padTop + plotH / 2 + 4}
+            textAnchor="middle"
+            fill="#697c98"
+            fontSize="11"
+            fontFamily="var(--font-mono)"
+          >
+            Awaiting telemetry samples...
+          </text>
+        )}
+
+        {series.map((s) => {
             const latest = s.values[s.values.length - 1];
             return (
               <span key={s.id} className="legend-pill">
@@ -122,6 +136,19 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
             </text>
           </g>
         ))}
+
+        {!hasData && (
+          <text
+            x={padLeft + plotW / 2}
+            y={padTop + plotH / 2 + 4}
+            textAnchor="middle"
+            fill="#697c98"
+            fontSize="11"
+            fontFamily="var(--font-mono)"
+          >
+            Awaiting telemetry samples...
+          </text>
+        )}
 
         {series.map((s) => {
           if (s.values.length === 0) return null;

@@ -255,6 +255,7 @@ export interface KdnDataPlaneMetrics {
   l2_hits_total: number;
   l3_hits_total: number;
   kv_misses_total: number;
+  swa_recompute_ms?: number | null;
   local_tiered_store?: TieredStoreMetrics | null;
 }
 
@@ -297,6 +298,17 @@ export interface L2InferenceLayer {
   cluster_total_scale_outs: number;
   cluster_contention_deferrals: number;
   cluster_wired_cap_rejections: number;
+  ttft_p50_ms?: number | null;
+  ttft_p95_ms?: number | null;
+  ttft_p99_ms?: number | null;
+  itl_p50_ms?: number | null;
+  itl_p95_ms?: number | null;
+  itl_p99_ms?: number | null;
+  e2e_p50_s?: number | null;
+  e2e_p95_s?: number | null;
+  e2e_p99_s?: number | null;
+  dspark_tok_per_step?: number | null;
+  apc_prefix_hit_pct?: number | null;
 }
 
 export interface L3KdnLayer {
@@ -329,6 +341,19 @@ export interface L4AgentLayer {
   active_responses: number;
   stored_responses: number;
   oasp: OaspRuntimeStats;
+  traces?: OaspSessionTrace[];
+}
+
+export interface L3ShieldInfo {
+  configured: boolean;
+  endpoint: string;
+  bucket: string;
+  stored_objects: number;
+  stored_gb: number;
+  wan_throughput_mbps: number;
+  rtt_ms: number;
+  dedup_ratio: number;
+  status: 'ready' | 'degraded' | 'unconfigured';
 }
 
 export interface TelemetrySnapshot {
