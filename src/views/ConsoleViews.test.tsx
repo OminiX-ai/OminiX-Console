@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OminiXApiClient } from '../api/client';
 import { createInitialSimulatedState } from '../simulation/fleetSimulator';
@@ -20,10 +20,20 @@ describe('OminiX-Console Mission-Control Views & Interactive Workflows', () => {
     const user = userEvent.setup();
     renderConsole('topology');
 
-    // View 1: Overview / Fleet Topology
+    // View 1: Overview / Fleet Topology (React Flow canvas)
     expect(screen.getByRole('heading', { name: /Global Fleet Topology Map/i })).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: /Global Fleet Topology Graph/i })).toBeInTheDocument();
-    expect(screen.getAllByText(/184\.6 GB\/s RoCE/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole('region', { name: /Global Fleet Topology Graph/i })).toBeInTheDocument();
+    const fitBtns = screen.getAllByRole('button', { name: /Fit View/i });
+    const resetBtn = screen.getByRole('button', { name: /Reset Layout/i });
+    const miniMapBtn = screen.getByRole('button', { name: /MiniMap/i });
+    expect(miniMapBtn).toHaveAttribute('aria-pressed', 'true');
+    await user.click(miniMapBtn);
+    expect(miniMapBtn).toHaveAttribute('aria-pressed', 'false');
+    await user.click(fitBtns[fitBtns.length - 1]);
+    await user.click(resetBtn);
+    expect(screen.getByLabelText(/RoCE Pod pod-roce-910b1-ep16/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/L3 Origin Shield/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/184\.6 GB\/s RoCE/i).length).toBeGreaterThanOrEqual(1);
 
     // View 2: Multi-Model Residency
     await user.click(screen.getByRole('button', { name: /Model Residency/i }));
@@ -70,8 +80,8 @@ describe('OminiX-Console Mission-Control Views & Interactive Workflows', () => {
     const user = userEvent.setup();
     renderConsole('topology');
 
-    // Select ms004 in SVG map
-    await user.click(screen.getByRole('button', { name: /Inspect node ms004/i }));
+    // Select ms004 ComputeNodeCard in React Flow canvas
+    fireEvent.click(screen.getByRole('button', { name: /Inspect node ms004/i }));
     const drawer = screen.getByLabelText(/Node Detail Drawer/i);
     expect(within(drawer).getByText('ms004')).toBeInTheDocument();
     expect(within(drawer).getByText(/179\.6 \/ 256 GiB/i)).toBeInTheDocument();

@@ -2,6 +2,73 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
+// Lightweight ResizeObserver, DOMMatrix & element dimension mocks required by @xyflow/react in jsdom
+class MockResizeObserver {
+  private callback: ResizeObserverCallback;
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
+  }
+  observe(target: Element) {
+    this.callback(
+      [
+        {
+          target,
+          contentRect: {
+            x: 0,
+            y: 0,
+            width: 1024,
+            height: 600,
+            top: 0,
+            left: 0,
+            bottom: 600,
+            right: 1024,
+            toJSON: () => ({}),
+          },
+          borderBoxSize: [],
+          contentBoxSize: [],
+          devicePixelContentBoxSize: [],
+        },
+      ],
+      this as unknown as ResizeObserver,
+    );
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+}
+
+if (typeof globalThis.DOMMatrixReadOnly === 'undefined') {
+  globalThis.DOMMatrixReadOnly = class DOMMatrixReadOnly {
+    m22 = 1;
+    constructor(_init?: string | number[]) {}
+  } as unknown as typeof DOMMatrixReadOnly;
+}
+
+Object.defineProperties(HTMLElement.prototype, {
+  offsetHeight: {
+    configurable: true,
+    get() {
+      return Number.parseFloat(this.style?.height) || 600;
+    },
+  },
+  offsetWidth: {
+    configurable: true,
+    get() {
+      return Number.parseFloat(this.style?.width) || 1024;
+    },
+  },
+});
+
+if (typeof SVGElement !== 'undefined' && !('getBBox' in SVGElement.prototype)) {
+  Object.defineProperty(SVGElement.prototype, 'getBBox', {
+    configurable: true,
+    value: () => ({ x: 0, y: 0, width: 100, height: 100 }),
+  });
+}
+
 afterEach(() => {
   cleanup();
 });

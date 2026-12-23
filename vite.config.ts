@@ -28,6 +28,15 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          xyflow: ['@xyflow/react'],
+        },
+      },
+    },
+  },
   test: {
     globals: true,
     environment: 'jsdom',
