@@ -329,9 +329,23 @@ export const ConsoleProvider: React.FC<ConsoleProviderProps> = ({
     initialMode ?? (import.meta.env.VITE_OMINIX_DEFAULT_MODE === 'live' ? 'live' : 'demo');
 
   const [mode, setModeState] = useState<ConsoleMode>(defaultMode);
-  const [apiBaseUrl, setApiBaseUrl] = useState<string>(
-    initialBaseUrl ?? import.meta.env.VITE_OMINIX_API_URL ?? '',
-  );
+  const [apiBaseUrl, setApiBaseUrl] = useState<string>(() => {
+    if (initialBaseUrl !== undefined) return initialBaseUrl;
+    const envUrl = (import.meta.env.VITE_OMINIX_API_URL ?? '').trim();
+    if (!envUrl) return '';
+    if (typeof window !== 'undefined' && window.location) {
+      const pageHost = window.location.hostname;
+      const pageIsLoopback =
+        pageHost === 'localhost' || pageHost === '127.0.0.1' || pageHost === '[::1]';
+      const envIsLoopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(\/|$)/i.test(
+        envUrl,
+      );
+      if (!pageIsLoopback && envIsLoopback) {
+        return '';
+      }
+    }
+    return envUrl;
+  });
   const [apiKey, setApiKey] = useState<string>(import.meta.env.VITE_OMINIX_API_KEY ?? '');
   const [connectionState, setConnectionState] = useState<StreamConnectionState>(
     defaultMode === 'demo' ? 'simulated' : 'connecting',
