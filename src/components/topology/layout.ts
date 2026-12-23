@@ -9,25 +9,29 @@ import type {
 import { formatBandwidth } from '../../utils/format';
 import type { TopologyFlowEdge, TopologyFlowNode } from './types';
 
-const CARD_W = 272;
-const CARD_H = 148;
-const POD_HEADER_H = 58;
-const POD_PAD_X = 20;
+const CARD_W = 248;
+const CARD_H = 114;
+const POD_HEADER_H = 62;
+const POD_PAD_X = 22;
 const POD_PAD_BOTTOM = 22;
-const POD_MEMBER_GAP = 112;
-const POD_GAP_X = 48;
-const ROW_GAP_X = 46;
-const SHIELD_W = 248;
-const SHIELD_H = 140;
+const POD_MEMBER_GAP_Y = 64;
+const POD_GAP_X = 36;
+
+const MLX_GAP_X = 148;
+const MLX_GAP_Y = 96;
+const ORIGIN_TO_EDGE_GAP = 220;
+
+const SHIELD_W = 226;
+const SHIELD_H = 106;
 
 function inferParallelLabel(pod: ClusterPod): string {
   const n = Math.max(1, pod.member_nodes.length);
   const dev = Math.max(1, pod.total_devices);
   const perNode = Math.max(1, Math.round(dev / n));
   if (dev >= 8 && n >= 2) {
-    return `EP${dev} / DP${n} / TP${perNode}`;
+    return `EP${dev} · DP${n} · TP${perNode}`;
   }
-  return `EP${dev} / TP${perNode}`;
+  return `EP${dev} · TP${perNode}`;
 }
 
 function inferPodFabricBadge(
@@ -54,6 +58,13 @@ function inferPodFabricBadge(
   return 'RoCE Fabric';
 }
 
+function formatLinkLabel(link: InterNodeLink): string {
+  if (link.label) {
+    return link.rtt_ms > 0 ? `${link.label} · ${link.rtt_ms}ms` : link.label;
+  }
+  return `${formatBandwidth(link.bandwidth_gbps)} · ${link.rtt_ms}ms`;
+}
+
 export interface BuildTopologyGraphOptions {
   topology: TopologySnapshot;
   l3Shield: L3ShieldInfo;
@@ -62,6 +73,13 @@ export interface BuildTopologyGraphOptions {
   onSelectNode: (nodeId: string) => void;
 }
 
+/**
+ * Clean Left-to-Right Tiered Auto-Layout:
+ *  - Left Zone: Ascend 910B RoCE Pods (members stacked vertically with intra-pod RoCE edges)
+ *  - Center Fabric Channel: KDN Origin -> Edge curved flow links
+ *  - Right Zone: Mac Studio MLX Edge Pool in a crisp 2x2 grid + CUDA nodes cleanly below
+ *  - Far-Right Zone: L3 Origin Shield
+ */
 export function buildTopologyGraph({
   topology,
   l3Shield,
@@ -81,12 +99,11 @@ export function buildTopologyGraph({
   const nodeById = new Map(topology.nodes.map((n) => [n.node_id, n]));
   const groupedIds = new Set<string>();
 
-  let maxComputeRightX = 0;
-
-  // ── Tier 1 (Top): Multi-node RoCE Pods + standalone Ascend nodes ──
-  let cursorX = 24;
-  const tier1Y = 24;
-  let tier1BottomY = tier1Y;
+  // ── Left Zone: RoCE Pods (vertical member stacks side-by-side) ──
+  let leftCursorX = 28;
+  const originTopY = 42;
+  let originMaxRightX = 0;
+  let originMaxBottomY = originTopY;
 
   for (const pod of topology.pods) {
     const members = pod.member_nodes
@@ -96,17 +113,18 @@ export function buildTopologyGraph({
 
     for (const m of members) groupedIds.add(m.node_id);
 
-    const podW =
-      POD_PAD_X * 2 +
-      members.length * CARD_W +
-      Math.max(0, members.length - 1) * POD_MEMBER_GAP;
-    const podH = POD_HEADER_H + CARD_H + POD_PAD_BOTTOM;
+    const podW = CARD_W + POD_PAD_X * 2;
+    const podH =
+      POD_HEADER_H +
+      members.length * CARD_H +
+      Math.max(0, members.length - 1) * POD_MEMBER_GAP_Y +
+      POD_PAD_BOTTOM;
     const fabricBadge = inferPodFabricBadge(pod, members, topology.links);
 
     nodes.push({
       id: pod.pod_id,
       type: 'podGroup',
-      position: { x: cursorX, y: tier1Y },
+      position: { x: leftCursorX, y: originTopY },
       style: { width: podW, height: podH },
       data: {
         pod,
@@ -122,8 +140,8 @@ export function buildTopologyGraph({
         parentId: pod.pod_id,
         extent: 'parent',
         position: {
-          x: POD_PAD_X + idx * (CARD_W + POD_MEMBER_GAP),
-          y: POD_HEADER_H,
+          x: POD_PAD_X,
+          y: POD_HEADER_H + idx * (CARD_H + POD_MEMBER_GAP_Y),
         },
         data: {
           node: member,
@@ -133,7 +151,7 @@ export function buildTopologyGraph({
       });
     });
 
-    // Intra-Pod RoCE edges connecting adjacent members
+    // Vertical intra-pod RoCE edges between stacked members
     for (let i = 0; i < members.length - 1; i++) {
       const from = members[i];
       const to = members[i + 1];
@@ -143,22 +161,17 @@ export function buildTopologyGraph({
           (l.from_node === to.node_id && l.to_node === from.node_id),
       );
       const isDegraded = (measured?.packet_loss_pct ?? 0) >= 1.0;
-      const edgeLabel = measured
-        ? measured.label
-          ? `${measured.label} · ${measured.rtt_ms}ms`
-          : `${formatBandwidth(measured.bandwidth_gbps)} · ${measured.rtt_ms}ms`
-        : fabricBadge;
 
       edges.push({
         id: `roce-${from.node_id}-${to.node_id}`,
         source: from.node_id,
         target: to.node_id,
-        sourceHandle: 'right',
-        targetHandle: 'left',
+        sourceHandle: 'bottom',
+        targetHandle: 'top',
         type: 'fabricEdge',
         zIndex: 10,
         data: {
-          label: edgeLabel,
+          label: measured ? formatLinkLabel(measured) : fabricBadge,
           variant: isDegraded ? 'degraded' : 'roce',
           active: true,
           curved: false,
@@ -166,120 +179,160 @@ export function buildTopologyGraph({
       });
     }
 
-    cursorX += podW + POD_GAP_X;
-    maxComputeRightX = Math.max(maxComputeRightX, cursorX - POD_GAP_X);
-    tier1BottomY = Math.max(tier1BottomY, tier1Y + podH);
+    originMaxRightX = Math.max(originMaxRightX, leftCursorX + podW);
+    originMaxBottomY = Math.max(originMaxBottomY, originTopY + podH);
+    leftCursorX += podW + POD_GAP_X;
   }
 
   // Standalone Ascend nodes not in any pod
   const ungroupedAscend = topology.nodes.filter(
     (n) => n.hardware.arch === 'ascend' && !groupedIds.has(n.node_id),
   );
-  for (const n of ungroupedAscend) {
+  ungroupedAscend.forEach((n, idx) => {
+    const y = originTopY + idx * (CARD_H + 36);
     nodes.push({
       id: n.node_id,
       type: 'computeNode',
-      position: { x: cursorX, y: tier1Y + 24 },
+      position: { x: leftCursorX, y },
       data: {
         node: n,
         selected: selectedNodeId === n.node_id,
         onSelect: onSelectNode,
       },
     });
-    cursorX += CARD_W + ROW_GAP_X;
-    maxComputeRightX = Math.max(maxComputeRightX, cursorX - ROW_GAP_X);
-    tier1BottomY = Math.max(tier1BottomY, tier1Y + 24 + CARD_H);
-  }
+    originMaxRightX = Math.max(originMaxRightX, leftCursorX + CARD_W);
+    originMaxBottomY = Math.max(originMaxBottomY, y + CARD_H);
+  });
 
-  // ── Tier 2 (Middle): Edge Decode Pool (Apple Silicon MLX) ──
+  // ── Right Zone: Mac Studio MLX Edge Pool in a crisp 2×2 spacious grid ──
   const mlxNodes = topology.nodes.filter(
     (n) => n.hardware.arch === 'mlx' && !groupedIds.has(n.node_id),
   );
-  const tier2Y = tier1BottomY > tier1Y ? tier1BottomY + 96 : 24;
-  let tier2BottomY = tier2Y;
+  const mlxStartX = originMaxRightX > 0 ? originMaxRightX + ORIGIN_TO_EDGE_GAP : 40;
+  const mlxStartY = originTopY + 20;
+  const mlxGridPos = new Map<string, { col: number; row: number }>();
+  let mlxMaxRightX = mlxStartX;
+  let mlxMaxBottomY = mlxStartY;
 
   mlxNodes.forEach((n, idx) => {
-    const x = 24 + idx * (CARD_W + ROW_GAP_X);
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const x = mlxStartX + col * (CARD_W + MLX_GAP_X);
+    const y = mlxStartY + row * (CARD_H + MLX_GAP_Y);
+    mlxGridPos.set(n.node_id, { col, row });
     nodes.push({
       id: n.node_id,
       type: 'computeNode',
-      position: { x, y: tier2Y },
+      position: { x, y },
       data: {
         node: n,
         selected: selectedNodeId === n.node_id,
         onSelect: onSelectNode,
       },
     });
-    maxComputeRightX = Math.max(maxComputeRightX, x + CARD_W);
-    tier2BottomY = Math.max(tier2BottomY, tier2Y + CARD_H);
+    mlxMaxRightX = Math.max(mlxMaxRightX, x + CARD_W);
+    mlxMaxBottomY = Math.max(mlxMaxBottomY, y + CARD_H);
   });
 
-  // Intra-MLX links: prefer real measured links; otherwise show clean structural TB5/LAN pool link without fake numbers
+  // MLX intra-pool links (real measured TB5 RDMA / LAN links or clean structural mesh)
   const mlxIds = new Set(mlxNodes.map((n) => n.node_id));
   const measuredMlxLinks = topology.links.filter(
     (l) => mlxIds.has(l.from_node) && mlxIds.has(l.to_node),
   );
 
   if (measuredMlxLinks.length > 0) {
-    for (const link of measuredMlxLinks) {
+    measuredMlxLinks.forEach((link) => {
+      const pA = mlxGridPos.get(link.from_node);
+      const pB = mlxGridPos.get(link.to_node);
+      let sourceHandle = 'right';
+      let targetHandle = 'left';
+      let curved = false;
+      let labelOffsetY = 0;
+
+      if (pA && pB) {
+        if (pA.row === pB.row && pA.col < pB.col) {
+          sourceHandle = 'right';
+          targetHandle = 'left';
+        } else if (pA.col === pB.col && pA.row < pB.row) {
+          sourceHandle = 'bottom';
+          targetHandle = 'top';
+        } else if (pA.row < pB.row && pA.col < pB.col) {
+          // Diagonal ms001 (0,0) -> ms004 (1,1): curve cleanly from bottom into left
+          sourceHandle = 'bottom';
+          targetHandle = 'left';
+          curved = true;
+          labelOffsetY = 14;
+        } else if (pA.row < pB.row && pA.col > pB.col) {
+          sourceHandle = 'bottom';
+          targetHandle = 'right';
+          curved = true;
+          labelOffsetY = -12;
+        }
+      }
+
+      const shortLabel = link.label
+        ? link.label.replace(/80 Gbps TB5 RDMA/i, '80 Gbps TB5')
+        : `${formatBandwidth(link.bandwidth_gbps)}`;
+
       edges.push({
         id: `mlx-${link.from_node}-${link.to_node}`,
         source: link.from_node,
         target: link.to_node,
-        sourceHandle: 'right',
-        targetHandle: 'left',
+        sourceHandle,
+        targetHandle,
         type: 'fabricEdge',
         data: {
-          label: link.label
-            ? `${link.label} · ${link.rtt_ms}ms`
-            : `${formatBandwidth(link.bandwidth_gbps)} · ${link.rtt_ms}ms`,
+          label: shortLabel,
           variant: link.packet_loss_pct >= 1.0 ? 'degraded' : 'mlx',
-          curved: false,
+          curved,
+          labelOffsetY,
         },
       });
-    }
+    });
   } else if (mlxNodes.length > 1) {
-    for (let i = 0; i < mlxNodes.length - 1; i++) {
+    for (let i = 1; i < mlxNodes.length; i++) {
+      const target = mlxNodes[i];
+      const pB = mlxGridPos.get(target.node_id);
       edges.push({
-        id: `mlx-mesh-${mlxNodes[i].node_id}-${mlxNodes[i + 1].node_id}`,
-        source: mlxNodes[i].node_id,
-        target: mlxNodes[i + 1].node_id,
-        sourceHandle: 'right',
-        targetHandle: 'left',
+        id: `mlx-mesh-${mlxNodes[0].node_id}-${target.node_id}`,
+        source: mlxNodes[0].node_id,
+        target: target.node_id,
+        sourceHandle: pB?.row === 0 ? 'right' : 'bottom',
+        targetHandle: pB?.col === 0 ? 'top' : 'left',
         type: 'fabricEdge',
         data: {
           label: 'TB5 / LAN',
           variant: 'mlx',
-          curved: false,
+          curved: pB?.row === 1 && pB?.col === 1,
+          labelOffsetY: pB?.row === 1 && pB?.col === 1 ? 14 : 0,
         },
       });
     }
   }
 
-  // ── Tier 3 (Bottom): Elastic CUDA / CPU Pool ──
+  // ── Elastic CUDA / Other Pool (cleanly below MLX 2×2 grid) ──
   const otherNodes = topology.nodes.filter(
     (n) => n.hardware.arch !== 'ascend' && n.hardware.arch !== 'mlx' && !groupedIds.has(n.node_id),
   );
-  const tier3Y = tier2BottomY > tier2Y ? tier2BottomY + 90 : tier1BottomY + 90;
-
+  const cudaStartY = Math.max(mlxMaxBottomY, originMaxBottomY) + 84;
   otherNodes.forEach((n, idx) => {
-    const x = 24 + idx * (CARD_W + ROW_GAP_X);
+    const x = mlxStartX + idx * (CARD_W + 48);
     nodes.push({
       id: n.node_id,
       type: 'computeNode',
-      position: { x, y: tier3Y },
+      position: { x, y: cudaStartY },
       data: {
         node: n,
         selected: selectedNodeId === n.node_id,
         onSelect: onSelectNode,
       },
     });
-    maxComputeRightX = Math.max(maxComputeRightX, x + CARD_W);
+    mlxMaxRightX = Math.max(mlxMaxRightX, x + CARD_W);
   });
 
-  // ── Right Column: L3 Origin Shield ──
-  const shieldX = Math.max(760, maxComputeRightX + 128);
-  const shieldY = Math.max(72, Math.round((tier2Y + tier1Y) / 2) - 24);
+  // ── Far-Right Zone: L3 Origin Shield ──
+  const shieldX = Math.max(mlxMaxRightX, originMaxRightX) + 148;
+  const shieldY = mlxStartY + 56;
   nodes.push({
     id: 'l3-r2-shield',
     type: 'originShield',
@@ -288,85 +341,85 @@ export function buildTopologyGraph({
     data: { shield: l3Shield },
   });
 
-  // ── Cross-Tier Origin Prefill (910B Pod) → Edge Decode (Mac Studio MLX) KDN Links ──
-  const edgePrimary = mlxNodes[0];
-  if (edgePrimary) {
-    const originPodSources =
+  // ── Center Fabric: Origin Prefill (910B Pod) → Edge Decode (MLX Pool) KDN Edges ──
+  const edgeHead = mlxNodes[0];
+  if (edgeHead) {
+    const originSources =
       topology.pods.length > 0
-        ? topology.pods.map((p, idx) => ({
-            id: p.pod_id,
-            sourceHandle: 'pod-bottom',
-            memberIds: new Set(p.member_nodes),
-            targetNode: mlxNodes[Math.min(idx * 3, mlxNodes.length - 1)] ?? edgePrimary,
+        ? topology.pods.map((pod, idx) => ({
+            id: pod.pod_id,
+            sourceHandle: 'pod-right',
+            memberIds: new Set(pod.member_nodes),
+            targetId: (idx === 0 ? mlxNodes[0] : mlxNodes[2] ?? mlxNodes[0]).node_id,
           }))
         : ungroupedAscend.slice(0, 1).map((n) => ({
             id: n.node_id,
-            sourceHandle: 'bottom',
+            sourceHandle: 'right',
             memberIds: new Set([n.node_id]),
-            targetNode: edgePrimary,
+            targetId: edgeHead.node_id,
           }));
 
-    originPodSources.forEach((src, idx) => {
+    originSources.forEach((src, idx) => {
       const measured = topology.links.find(
         (l) =>
           (src.memberIds.has(l.from_node) && mlxIds.has(l.to_node)) ||
-          (src.memberIds.has(l.to_node) && mlxIds.has(l.from_node)),
+          (src.memberIds.has(l.to_node) && mlxIds.has(l.from_node)) ||
+          l.transport === 'kdn',
       );
       const isActiveKdn = kdnTransferMbps > 0;
-      const kdnRateLabel = isActiveKdn
+      const rateLabel = isActiveKdn
         ? `${kdnTransferMbps >= 100 ? kdnTransferMbps.toFixed(0) : kdnTransferMbps.toFixed(1)} Mbps`
-        : 'Standby (0 Mbps)';
+        : '0 Mbps';
 
-      const linkPrefix = measured
-        ? measured.label
-          ? `${measured.label} · ${measured.rtt_ms}ms`
-          : `${formatBandwidth(measured.bandwidth_gbps)} · ${measured.rtt_ms}ms`
-        : 'KDN Prefill → Edge';
+      const mainLabel = measured?.label
+        ? measured.label.replace(/10 GbE KDN Origin→Edge/i, 'KDN Origin→Edge')
+        : 'KDN Origin→Edge';
 
       edges.push({
-        id: `kdn-${src.id}-${src.targetNode.node_id}`,
+        id: `kdn-${src.id}-${src.targetId}`,
         source: src.id,
-        target: src.targetNode.node_id,
+        target: src.targetId,
         sourceHandle: src.sourceHandle,
-        targetHandle: 'top',
+        targetHandle: 'left',
         type: 'fabricEdge',
         markerEnd: {
           type: MarkerType.ArrowClosed,
           color: isActiveKdn ? '#10b981' : '#a78bfa',
-          width: 15,
-          height: 15,
+          width: 14,
+          height: 14,
         },
         data: {
-          label: linkPrefix,
-          sublabel: kdnRateLabel,
+          label: mainLabel,
+          sublabel: isActiveKdn ? rateLabel : `Standby (${rateLabel})`,
           variant: (measured?.packet_loss_pct ?? 0) >= 1.0 ? 'degraded' : 'kdn',
           active: isActiveKdn,
           curved: true,
-          labelOffsetY: idx % 2 === 0 ? -4 : 8,
+          labelOffsetY: idx === 0 ? -12 : 16,
         },
       });
     });
   }
 
-  // ── CUDA / Other cross-tier links ──
+  // ── CUDA ↔ MLX cross-tier links ──
   const otherIds = new Set(otherNodes.map((n) => n.node_id));
   for (const link of topology.links) {
     if (
       (otherIds.has(link.from_node) && mlxIds.has(link.to_node)) ||
       (mlxIds.has(link.from_node) && otherIds.has(link.to_node))
     ) {
-      const fromIsOther = otherIds.has(link.from_node);
+      const fromOther = otherIds.has(link.from_node);
+      const mlxTarget = fromOther ? link.to_node : link.from_node;
+      const cudaNode = fromOther ? link.from_node : link.to_node;
+      const anchorMlx = mlxNodes[2]?.node_id ?? mlxTarget;
       edges.push({
-        id: `cuda-${link.from_node}-${link.to_node}`,
-        source: fromIsOther ? link.to_node : link.from_node,
-        target: fromIsOther ? link.from_node : link.to_node,
+        id: `cuda-${cudaNode}-${anchorMlx}`,
+        source: anchorMlx,
+        target: cudaNode,
         sourceHandle: 'bottom',
         targetHandle: 'top',
         type: 'fabricEdge',
         data: {
-          label: link.label
-            ? `${link.label} · ${link.rtt_ms}ms`
-            : `${formatBandwidth(link.bandwidth_gbps)} · ${link.rtt_ms}ms`,
+          label: formatLinkLabel(link),
           variant: link.packet_loss_pct >= 1.0 ? 'degraded' : 'mlx',
           curved: true,
         },
@@ -374,27 +427,28 @@ export function buildTopologyGraph({
     }
   }
 
-  // ── L3 Origin Shield Links ──
-  const primaryOriginId =
+  // ── Far-Right L3 Origin Shield Edge ──
+  const shieldAnchorId =
+    mlxNodes[1]?.node_id ??
+    mlxNodes[0]?.node_id ??
     topology.pods[topology.pods.length - 1]?.pod_id ??
-    ungroupedAscend[ungroupedAscend.length - 1]?.node_id ??
-    mlxNodes[mlxNodes.length - 1]?.node_id;
+    ungroupedAscend[0]?.node_id;
 
-  if (primaryOriginId) {
+  if (shieldAnchorId) {
     const shieldLink = topology.links.find(
       (l) => l.to_node === 'l3-r2-shield' || l.from_node === 'l3-r2-shield',
     );
-    const isPod = topology.pods.some((p) => p.pod_id === primaryOriginId);
+    const isPod = topology.pods.some((p) => p.pod_id === shieldAnchorId);
     edges.push({
-      id: `shield-${primaryOriginId}`,
-      source: primaryOriginId,
+      id: `shield-${shieldAnchorId}`,
+      source: shieldAnchorId,
       target: 'l3-r2-shield',
       sourceHandle: isPod ? 'pod-right' : 'right',
       targetHandle: 'shield-left',
       type: 'fabricEdge',
       data: {
         label: shieldLink
-          ? `${shieldLink.label ?? 'WAN · S3/R2'} · ${shieldLink.rtt_ms}ms`
+          ? formatLinkLabel(shieldLink)
           : l3Shield.configured
             ? `WAN · S3/R2 · ${l3Shield.rtt_ms}ms`
             : 'L3 Shield · Standby',

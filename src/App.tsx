@@ -2,64 +2,33 @@ import React, { useState } from 'react';
 import {
   Activity,
   Bot,
-  Cpu,
   Database,
   FileCode2,
   Layers,
   Network,
-  Radio,
   RefreshCw,
   Settings,
-  Sliders,
   X,
 } from 'lucide-react';
 import { ConsoleProvider, useConsole } from './context/ConsoleContext';
 import { MetricsDrawer } from './components/MetricsDrawer';
-import { StatusBadge } from './components/StatusBadge';
 import { OverviewTopologyView } from './views/OverviewTopologyView';
 import { ModelsResidencyView } from './views/ModelsResidencyView';
 import { KdnPrefillView } from './views/KdnPrefillView';
 import { TelemetryOaspView } from './views/TelemetryOaspView';
 import { AiopsCommandView } from './views/AiopsCommandView';
 import type { ConsoleTab } from './types/ominix';
-import { formatClockTime } from './utils/format';
 
 const NAV_ITEMS: Array<{
   id: ConsoleTab;
   label: string;
-  title: string;
   icon: React.FC<{ size?: number }>;
 }> = [
-  {
-    id: 'topology',
-    label: 'Fleet Topology',
-    title: 'Overview · Global Fleet Topology Map',
-    icon: Network,
-  },
-  {
-    id: 'models',
-    label: 'Model Residency',
-    title: 'Multi-Model Residency & On-Demand Control Matrix',
-    icon: Layers,
-  },
-  {
-    id: 'kdn',
-    label: 'KDN & Prefill',
-    title: 'KDN Cache & Prefill-as-a-Service Flow',
-    icon: Database,
-  },
-  {
-    id: 'telemetry',
-    label: 'Telemetry & OASP',
-    title: 'Telemetry & OASP Session / Request Tracer',
-    icon: Activity,
-  },
-  {
-    id: 'aiops',
-    label: 'AIOps Center',
-    title: 'AIOps Command Center · octos Autonomous OpsLoop',
-    icon: Bot,
-  },
+  { id: 'topology', label: 'Topology', icon: Network },
+  { id: 'models', label: 'Models', icon: Layers },
+  { id: 'kdn', label: 'KDN', icon: Database },
+  { id: 'telemetry', label: 'Telemetry', icon: Activity },
+  { id: 'aiops', label: 'AIOps', icon: Bot },
 ];
 
 export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
@@ -73,7 +42,6 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
     apiKey,
     setApiKey,
     connectionState,
-    lastSyncMs,
     liveError,
     topology,
     approvals,
@@ -91,27 +59,39 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
 
   const pendingApprovalsCount = approvals.filter((a) => a.status === 'pending').length;
   const openIncidentsCount = incidents.filter((i) => i.status !== 'resolved').length;
-  const currentNav = NAV_ITEMS.find((i) => i.id === activeTab) ?? NAV_ITEMS[0];
+  const aiopsAlertCount = pendingApprovalsCount + openIncidentsCount;
+  const readyNodes = topology.nodes.filter((n) => n.state === 'ready').length;
+  const totalNodes = topology.nodes.length;
 
-  const streamBadge = () => {
-    switch (connectionState) {
-      case 'simulated':
-        return { label: 'SIMULATED FLEET', tone: 'violet' as const, pulse: true };
-      case 'connected_sse':
-        return { label: 'LIVE SSE STREAM', tone: 'emerald' as const, pulse: true };
-      case 'connected_ws':
-        return { label: 'LIVE WS STREAM', tone: 'emerald' as const, pulse: true };
-      case 'polling':
-        return { label: 'LIVE REST POLL', tone: 'cyan' as const, pulse: true };
-      case 'connecting':
-        return { label: 'CONNECTING...', tone: 'amber' as const, pulse: true };
-      case 'offline':
-      default:
-        return { label: 'API OFFLINE', tone: 'rose' as const, pulse: false };
+  const healthStatus = () => {
+    if (mode === 'demo') {
+      return {
+        label: `Demo · ${readyNodes}/${totalNodes} Ready`,
+        tone: 'violet' as const,
+      };
     }
+    if (connectionState === 'offline') {
+      return { label: 'Live · Offline', tone: 'rose' as const };
+    }
+    if (connectionState === 'connecting') {
+      return { label: 'Live · Connecting', tone: 'amber' as const };
+    }
+    const transportTag =
+      connectionState === 'connected_sse'
+        ? 'SSE'
+        : connectionState === 'connected_ws'
+          ? 'WS'
+          : 'Live';
+    return {
+      label:
+        totalNodes > 0
+          ? `${transportTag} · ${readyNodes}/${totalNodes} Ready`
+          : `${transportTag} · Connected`,
+      tone: 'emerald' as const,
+    };
   };
 
-  const badge = streamBadge();
+  const status = healthStatus();
 
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
@@ -123,161 +103,171 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
     }
   };
 
+  const isTopology = activeTab === 'topology';
+
   return (
-    <div className="app-shell">
-      {/* Left Navigation Rail */}
-      <aside className="sidebar" aria-label="Console Navigation">
-        <div className="brand-block">
-          <div className="brand-mark">
-            <Cpu size={18} />
+    <div className="console-app">
+      {/* Unified 52px Sticky Glass Top Bar */}
+      <header className="glass-topbar">
+        <div className="topbar-cluster">
+          <div className="brand-inline" aria-label="OminiX Console">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              className="brand-glyph"
+              aria-hidden="true"
+            >
+              <polygon
+                points="12,2 21,7 21,17 12,22 3,17 3,7"
+                stroke="#22d3ee"
+                strokeWidth="1.7"
+                fill="rgba(34,211,238,0.1)"
+              />
+              <circle cx="12" cy="12" r="3" fill="#22d3ee" />
+            </svg>
+            <span className="brand-wordmark">OminiX</span>
           </div>
-          <div>
-            <div className="brand-title">OminiX-Console</div>
-            <div className="brand-sub mono">v2 Mission Control</div>
-          </div>
-        </div>
 
-        <nav className="nav-list">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const showBadge = item.id === 'aiops' && pendingApprovalsCount > 0;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`nav-item ${activeTab === item.id ? 'active' : ''}`}
-                aria-current={activeTab === item.id ? 'page' : undefined}
-                onClick={() => setActiveTab(item.id)}
-              >
-                <span className="nav-item-main">
-                  <Icon size={15} />
+          <span className="topbar-divider" aria-hidden="true" />
+
+          <nav className="pill-nav" aria-label="Console Navigation">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const showAlert = item.id === 'aiops' && aiopsAlertCount > 0;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`pill-tab ${activeTab === item.id ? 'active' : ''}`}
+                  aria-current={activeTab === item.id ? 'page' : undefined}
+                  onClick={() => setActiveTab(item.id)}
+                >
+                  <Icon size={14} />
                   <span>{item.label}</span>
-                </span>
-                {showBadge && <span className="nav-counter">{pendingApprovalsCount}</span>}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar-footer">
-          <div className="sidebar-kv">
-            <span>Cluster Epoch</span>
-            <strong className="mono">#{topology.cluster_epoch}</strong>
-          </div>
-          <div className="sidebar-kv">
-            <span>Active Nodes</span>
-            <strong className="mono">{topology.nodes.length}</strong>
-          </div>
-          <div className="sidebar-kv">
-            <span>Open Incidents</span>
-            <strong className="mono" style={{ color: openIncidentsCount > 0 ? '#fcd34d' : '#6ee7b7' }}>
-              {openIncidentsCount}
-            </strong>
-          </div>
-          <div className="sidebar-kv">
-            <span>Last Sync</span>
-            <strong className="mono">{lastSyncMs ? formatClockTime(lastSyncMs) : '—'}</strong>
-          </div>
+                  {showAlert && <span className="pill-tab-count mono">{aiopsAlertCount}</span>}
+                </button>
+              );
+            })}
+          </nav>
         </div>
-      </aside>
 
-      {/* Main Content Area */}
-      <div className="main-column">
-        <header className="topbar">
-          <div className="topbar-left">
-            <h1 className="view-heading">{currentNav.title}</h1>
-            <StatusBadge label={badge.label} tone={badge.tone} pulse={badge.pulse} mono />
-          </div>
+        <div className="topbar-cluster">
+          <button
+            type="button"
+            className={`health-pill health-${status.tone} mono`}
+            title="Configure OminiX-API v2 endpoint & credentials"
+            onClick={() => {
+              setDraftUrl(apiBaseUrl);
+              setDraftKey(apiKey);
+              setSettingsOpen(true);
+            }}
+          >
+            <span className={`status-led led-${status.tone}`} aria-hidden="true" />
+            <span>{status.label}</span>
+          </button>
 
-          <div className="topbar-right">
-            {/* Dual Data Source Toggle */}
-            <div className="mode-switch" role="group" aria-label="Data Source Mode">
-              <button
-                type="button"
-                className={`mode-btn ${mode === 'demo' ? 'active' : ''}`}
-                onClick={() => setMode('demo')}
-              >
-                <Sliders size={12} /> Simulation Mode
-              </button>
-              <button
-                type="button"
-                className={`mode-btn ${mode === 'live' ? 'active-live' : ''}`}
-                onClick={() => setMode('live')}
-              >
-                <Radio size={12} /> Live OminiX-API v2
-              </button>
-            </div>
-
+          <div className="seg-toggle" role="group" aria-label="Data Source Mode">
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setMetricsOpen(true)}
+              className={`seg-btn ${mode === 'live' ? 'active-live' : ''}`}
+              onClick={() => setMode('live')}
             >
-              <FileCode2 size={13} /> /metrics
+              Live
             </button>
-
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => {
-                setDraftUrl(apiBaseUrl);
-                setDraftKey(apiKey);
-                setSettingsOpen(true);
-              }}
+              className={`seg-btn ${mode === 'demo' ? 'active-demo' : ''}`}
+              onClick={() => setMode('demo')}
             >
-              <Settings size={13} /> Endpoint
-            </button>
-
-            <button
-              type="button"
-              className="btn btn-ghost btn-icon"
-              aria-label="Refresh telemetry"
-              onClick={() => void refreshAll()}
-            >
-              <RefreshCw size={14} />
+              Demo
             </button>
           </div>
-        </header>
 
-        <main className="content-body">
-          {mode === 'live' && liveError && (
-            <div className="alert-banner" role="alert">
-              <span>
-                Unable to reach Live OminiX-API v2 ({apiBaseUrl || 'Vite proxy /v1 -> http://127.0.0.1:8088'}):{' '}
-                <strong className="mono">{liveError}</strong>
-              </span>
-              <button
-                type="button"
-                className="btn btn-sm btn-warning"
-                onClick={() => setMode('demo')}
-              >
-                Switch to Simulation Mode
-              </button>
-            </div>
-          )}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Prometheus metrics"
+            title="Inspect GET /metrics"
+            onClick={() => setMetricsOpen(true)}
+          >
+            <FileCode2 size={15} />
+          </button>
 
-          {activeTab === 'topology' && <OverviewTopologyView />}
-          {activeTab === 'models' && <ModelsResidencyView />}
-          {activeTab === 'kdn' && <KdnPrefillView />}
-          {activeTab === 'telemetry' && <TelemetryOaspView />}
-          {activeTab === 'aiops' && <AiopsCommandView />}
-        </main>
-      </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Endpoint settings"
+            title="Connection settings"
+            onClick={() => {
+              setDraftUrl(apiBaseUrl);
+              setDraftKey(apiKey);
+              setSettingsOpen(true);
+            }}
+          >
+            <Settings size={15} />
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Refresh telemetry"
+            title="Refresh snapshot"
+            onClick={() => void refreshAll()}
+          >
+            <RefreshCw size={14} />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Surface: Full-Bleed for Topology, Spacious Container for Sibling Views */}
+      <main className={isTopology ? 'main-fullbleed' : 'main-canvas'}>
+        {mode === 'live' && liveError && (
+          <div
+            className={`live-error-bar ${isTopology ? 'live-error-floating' : ''}`}
+            role="alert"
+          >
+            <span>
+              Live API unreachable ({apiBaseUrl || 'proxy /v1 → 127.0.0.1:8088'}):{' '}
+              <strong className="mono">{liveError}</strong>
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm btn-warning"
+              onClick={() => setMode('demo')}
+            >
+              Switch to Demo
+            </button>
+          </div>
+        )}
+
+        {activeTab === 'topology' && <OverviewTopologyView />}
+        {activeTab === 'models' && <ModelsResidencyView />}
+        {activeTab === 'kdn' && <KdnPrefillView />}
+        {activeTab === 'telemetry' && <TelemetryOaspView />}
+        {activeTab === 'aiops' && <AiopsCommandView />}
+      </main>
 
       {/* API Endpoint Settings Modal */}
       {settingsOpen && (
-        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="API Endpoint Configuration">
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="API Endpoint Configuration"
+        >
           <form className="modal-card" onSubmit={handleSaveSettings}>
             <div className="modal-header">
               <div>
-                <h3>OminiX-API v2 Connection Settings</h3>
+                <h3>OminiX-API v2 Connection</h3>
                 <p className="muted-text">
-                  Leave Base URL blank to use Vite dev proxy (<span className="mono">/v1 → http://127.0.0.1:8088</span>)
+                  Leave Base URL blank to use Vite dev proxy (<span className="mono">/v1</span>)
                 </p>
               </div>
               <button
                 type="button"
-                className="btn btn-ghost btn-icon"
+                className="icon-btn"
                 onClick={() => setSettingsOpen(false)}
                 aria-label="Close settings"
               >
@@ -290,14 +280,14 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
               <input
                 type="text"
                 className="input mono"
-                placeholder="http://127.0.0.1:8088 (or blank for proxy)"
+                placeholder="http://127.0.0.1:8000 (or blank for proxy)"
                 value={draftUrl}
                 onChange={(e) => setDraftUrl(e.target.value)}
               />
             </label>
 
             <label className="field-label">
-              Optional Bearer API Key (for non-loopback endpoints)
+              Bearer API Key (optional, non-loopback)
               <input
                 type="password"
                 className="input mono"
@@ -332,12 +322,12 @@ export const ConsoleShell: React.FC<{ initialTab?: ConsoleTab }> = ({
           {toasts.map((t) => (
             <div key={t.id} className={`toast toast-${t.kind}`}>
               <div>
-                <div style={{ fontWeight: 620, fontSize: 12.5 }}>{t.title}</div>
+                <div style={{ fontWeight: 600, fontSize: 12.5 }}>{t.title}</div>
                 {t.detail && <div className="muted-text">{t.detail}</div>}
               </div>
               <button
                 type="button"
-                className="btn btn-ghost btn-icon"
+                className="icon-btn"
                 aria-label="Dismiss notification"
                 onClick={() => dismissToast(t.id)}
               >

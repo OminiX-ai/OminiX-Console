@@ -1,90 +1,85 @@
 import React, { memo } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { Cpu, Eye, HardDrive, Layers, Server } from 'lucide-react';
 import type { RegisteredNode } from '../../types/ominix';
 import type { ComputeCardFlowNode } from './types';
 
-function archStyle(arch: string): { key: 'ascend' | 'mlx' | 'cuda' | 'cpu'; label: string } {
+function archKey(arch: string): 'ascend' | 'mlx' | 'cuda' | 'cpu' {
   const low = arch.toLowerCase();
-  if (low === 'ascend') return { key: 'ascend', label: 'ASCEND' };
-  if (low === 'mlx') return { key: 'mlx', label: 'MLX' };
-  if (low === 'cuda') return { key: 'cuda', label: 'CUDA' };
-  return { key: 'cpu', label: arch.toUpperCase() };
+  if (low === 'ascend') return 'ascend';
+  if (low === 'mlx') return 'mlx';
+  if (low === 'cuda') return 'cuda';
+  return 'cpu';
 }
 
-function shortChipBadge(node: RegisteredNode): string {
-  const { arch, chip } = node.hardware;
-  const lowArch = arch.toLowerCase();
-  const cleanChip = chip
+function compactArchLabel(node: RegisteredNode): string {
+  const clean = node.hardware.chip
     .replace(/^Apple\s+/i, '')
     .replace(/^Ascend\s+/i, '')
     .replace(/^8×\s*NVIDIA\s+/i, '')
     .replace(/^NVIDIA\s+/i, '')
     .replace(/\s+SXM5$/i, '')
     .trim();
-  if (lowArch === 'ascend') return `ASCEND ${cleanChip || '910B'}`.toUpperCase();
-  if (lowArch === 'mlx') return `MLX ${cleanChip || 'APPLE'}`.toUpperCase();
-  if (lowArch === 'cuda') return `CUDA ${cleanChip || 'GPU'}`.toUpperCase();
-  return `${arch.toUpperCase()} ${cleanChip}`.trim();
+  if (clean && clean.toLowerCase() !== 'apple silicon') return clean;
+  if (node.hardware.arch === 'mlx') return 'Apple MLX';
+  return node.hardware.arch.toUpperCase();
 }
 
-function shortModelLabel(modelId: string, hasVision = false): string {
-  const low = modelId.toLowerCase();
-  if (low.includes('deepseek') || low.includes('dsv41')) {
-    return hasVision ? 'DS-V4.1 + Vision' : 'DS-V4.1';
+function conciseFooterSummary(node: RegisteredNode): string {
+  const workers = node.workers ?? [];
+  const diskModels = node.disk_models ?? [];
+  if (workers.length > 0) {
+    const first = workers[0].model_id;
+    const hasVision =
+      (node.roles ?? []).includes('vision') ||
+      diskModels.some((d) => d.model_id === first && d.has_vision);
+    const low = first.toLowerCase();
+    let shortName = first;
+    if (low.includes('deepseek') || low.includes('dsv41')) {
+      shortName = hasVision ? 'DeepSeek-V4.1 · Vision' : 'DeepSeek-V4.1';
+    } else if (low.includes('mistral') || low.includes('nemochonk')) {
+      shortName = 'Mistral 5 · 422B';
+    } else if (low.includes('qwen4')) {
+      shortName = 'Qwen4-35B-A3B';
+    } else if (low.includes('h3')) {
+      shortName = 'OminiX-H3 Duplex';
+    }
+    return workers.length > 1 ? `${shortName} +${workers.length - 1}` : shortName;
   }
-  if (low.includes('mistral') || low.includes('nemochonk')) return 'Mistral 5 422B';
-  if (low.includes('qwen4')) return 'Qwen4-35B';
-  if (low.includes('h3')) return 'H3 Realtime';
-  if (low.includes('asr')) return 'ASR';
-  if (low.includes('tts')) return 'TTS';
-  if (low.includes('ocr')) return 'OCR';
-  return modelId.length > 16 ? `${modelId.slice(0, 15)}…` : modelId;
+  if (diskModels.length > 0) {
+    return `${diskModels.length} disk model${diskModels.length === 1 ? '' : 's'}`;
+  }
+  const meaningfulRoles = (node.roles ?? []).filter(
+    (r) => !['edge_decode', 'origin_prefill', 'colocated'].includes(r),
+  );
+  if (meaningfulRoles.length > 0) {
+    return meaningfulRoles.slice(0, 3).join(' · ');
+  }
+  return 'Standby pool';
 }
 
 export const ComputeNodeCard: React.FC<NodeProps<ComputeCardFlowNode>> = memo(({ data }) => {
   const { node, selected, onSelect } = data;
-  const arch = archStyle(node.hardware.arch);
+  const arch = archKey(node.hardware.arch);
   const totalGb = Math.max(0, node.memory.total_gb);
   const wiredGb = Math.max(0, node.memory.wired_gb);
-  const memPct = totalGb > 0 ? Math.min(100, (wiredGb / totalGb) * 100) : 0;
+  const pct = totalGb > 0 ? Math.min(100, (wiredGb / totalGb) * 100) : 0;
 
-  const memTone =
-    memPct > 88 ? 'bar-rose' : memPct > 75 ? 'bar-amber' : `bar-${arch.key}`;
+  const barTone = pct > 88 ? 'bar-rose' : pct > 75 ? 'bar-amber' : `bar-${arch}`;
   const softPct =
     node.soft_wired_gb && totalGb > 0
       ? Math.min(100, (node.soft_wired_gb / totalGb) * 100)
       : null;
 
-  const visionModels = new Set(
-    (node.disk_models ?? []).filter((d) => d.has_vision).map((d) => d.model_id),
-  );
-  const hasVisionRole = (node.roles ?? []).includes('vision');
-
-  const workerBadges = (node.workers ?? []).slice(0, 2).map((w) => ({
-    key: w.worker_id,
-    label: shortModelLabel(w.model_id, visionModels.has(w.model_id) || hasVisionRole),
-    vision: visionModels.has(w.model_id) || hasVisionRole,
-    starting: w.state === 'starting',
-  }));
-
-  const roleFallbackBadges =
-    workerBadges.length === 0
-      ? (node.roles ?? [])
-          .filter((r) => !['edge_decode', 'origin_prefill', 'colocated', 'elastic'].includes(r))
-          .slice(0, 3)
-      : [];
-
-  const diskCount = (node.disk_models ?? []).length;
-  const utilLabel = arch.key === 'ascend' ? 'NPU' : 'GPU';
-
   return (
     <div
-      className={`rf-compute-card rf-arch-${arch.key} ${selected ? 'rf-selected' : ''} rf-state-${node.state}`}
+      className={`rf-compute-card rf-arch-${arch} ${selected ? 'rf-selected' : ''} rf-state-${node.state}`}
       role="button"
       tabIndex={0}
       aria-label={`Inspect node ${node.node_id}`}
-      onClick={() => onSelect(node.node_id)}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(node.node_id);
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -92,82 +87,43 @@ export const ComputeNodeCard: React.FC<NodeProps<ComputeCardFlowNode>> = memo(({
         }
       }}
     >
-      {/* Top Row: Architecture Pill + Node ID + Live Status */}
-      <div className="rf-card-top">
-        <div className="rf-card-identity">
-          <span className={`rf-arch-pill rf-arch-pill-${arch.key} mono`}>
-            {arch.key === 'ascend' ? <Server size={10} /> : <Cpu size={10} />}
-            {shortChipBadge(node)}
-          </span>
+      {/* Row 1: Node ID + Live Status Dot + Compact Arch Pill */}
+      <div className="rf-card-row-1">
+        <div className="rf-card-title">
+          <span className={`rf-status-dot rf-dot-${node.state}`} aria-hidden="true" />
           <span className="rf-node-id mono">{node.node_id}</span>
         </div>
-        <span className={`rf-status-chip rf-status-${node.state} mono`}>
-          <span className={`rf-status-dot rf-dot-${node.state}`} aria-hidden="true" />
-          {node.state}
+        <span className={`rf-arch-chip rf-arch-chip-${arch} mono`}>
+          {compactArchLabel(node)}
         </span>
       </div>
 
-      {/* Middle Row: HBM / Wired Memory Bar + Util */}
-      <div className="rf-card-mem">
-        <div className="rf-mem-header">
-          <span className="rf-mem-label">
-            {arch.key === 'mlx' ? 'Unified Wired' : 'HBM Wired'}
-          </span>
-          <span className="rf-mem-val mono">
-            {wiredGb.toFixed(1)} / {totalGb.toFixed(0)} GiB
+      {/* Row 2: Thin 5px Memory Bar + Crisp Right-Aligned Tabular Readout */}
+      <div className="rf-card-row-2">
+        <div className="rf-mem-line mono">
+          <span>{arch === 'mlx' ? 'Unified' : 'HBM'}</span>
+          <span>
+            <strong>{wiredGb.toFixed(0)}</strong> / {totalGb.toFixed(0)} GB · {pct.toFixed(0)}%
           </span>
         </div>
         <div className="rf-meter-track">
-          <div className={`rf-meter-fill ${memTone}`} style={{ width: `${memPct}%` }} />
+          <div className={`rf-meter-fill ${barTone}`} style={{ width: `${pct}%` }} />
           {softPct !== null && (
             <div
               className="rf-meter-floor"
               style={{ left: `${softPct}%` }}
-              title={`Soft safety floor: ${node.soft_wired_gb} GiB`}
+              title={`Soft safety floor ${node.soft_wired_gb} GiB`}
             />
           )}
         </div>
-        <div className="rf-mem-sub mono">
-          <span>
-            {node.hardware.device_count > 1
-              ? `${node.hardware.device_count}× ${node.hardware.hbm_per_device_gb}G`
-              : `${node.worker_host}`}
-          </span>
-          <span className="rf-util-pill">
-            {utilLabel} {node.gpu_util_pct.toFixed(0)}%
-          </span>
-        </div>
       </div>
 
-      {/* Bottom Row: Active Workers / Roles + Disk Cache Badge */}
-      <div className="rf-card-footer">
-        <div className="rf-card-tags">
-          {workerBadges.map((wb) => (
-            <span
-              key={wb.key}
-              className={`rf-model-tag mono ${wb.starting ? 'tag-warming' : 'tag-active'}`}
-            >
-              {wb.vision ? <Eye size={9} /> : <Layers size={9} />}
-              {wb.label}
-            </span>
-          ))}
-          {roleFallbackBadges.map((role) => (
-            <span key={role} className="rf-model-tag mono tag-role">
-              {role}
-            </span>
-          ))}
-          {workerBadges.length === 0 && roleFallbackBadges.length === 0 && (
-            <span className="rf-model-tag mono tag-idle">idle pool</span>
-          )}
-        </div>
-        {diskCount > 0 && (
-          <span className="rf-disk-tag mono" title={`${diskCount} model(s) cached on NVMe disk`}>
-            <HardDrive size={9} /> {diskCount} disk
-          </span>
-        )}
+      {/* Row 3: Concise Summary + Subtle Utilization */}
+      <div className="rf-card-row-3">
+        <span className="rf-card-summary">{conciseFooterSummary(node)}</span>
+        <span className="rf-card-util mono">{node.gpu_util_pct.toFixed(0)}% util</span>
       </div>
 
-      {/* Subtle connection handles on all 4 sides */}
       <Handle type="target" position={Position.Top} id="top" className="rf-handle" />
       <Handle type="source" position={Position.Bottom} id="bottom" className="rf-handle" />
       <Handle type="target" position={Position.Left} id="left" className="rf-handle" />

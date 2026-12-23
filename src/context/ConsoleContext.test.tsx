@@ -199,20 +199,19 @@ describe('Live Mode zero-simState-leakage across all 5 views', () => {
     );
 
     // View 1: Overview Topology — zero simulated nodes/pods/L3 bucket
-    expect(await screen.findByText(/LIVE SSE STREAM/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Not configured/i).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText(/No cluster nodes registered yet/i).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText(/No inter-node links measured/i)).toBeInTheDocument();
+    expect(await screen.findByText(/SSE · Connected/i)).toBeInTheDocument();
+    expect(screen.getByText(/L3 ObjectShield: Not configured/i)).toBeInTheDocument();
+    expect(screen.getByText(/No cluster nodes registered yet/i)).toBeInTheDocument();
     expect(screen.queryByText(/bms-910b2-01/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/ominix-lmkdn001-prod/i)).not.toBeInTheDocument();
 
-    // View 2: Model Residency — empty honest state, no simulated models
-    await user.click(screen.getByRole('button', { name: /Model Residency/i }));
-    expect(screen.getAllByText(/No models reported by control plane yet/i).length).toBeGreaterThanOrEqual(1);
+    // View 2: Models — empty honest state, no simulated models
+    await user.click(screen.getByRole('button', { name: /^Models$/i }));
+    expect(screen.getByText(/No models reported by control plane yet/i)).toBeInTheDocument();
     expect(screen.queryByText(/Mistral 5 Flash 422B/i)).not.toBeInTheDocument();
 
-    // View 3: KDN & Prefill — 0 Mbps (idle), 0 hits / 0 lookups, no fake 4.26x / 120 Mbps / 6480
-    await user.click(screen.getByRole('button', { name: /KDN & Prefill/i }));
+    // View 3: KDN — 0 Mbps (idle), 0 hits / 0 lookups, no fake 4.26x / 120 Mbps / 6480
+    await user.click(screen.getByRole('button', { name: /^KDN$/i }));
     expect(screen.getByText(/0 Mbps \(idle\)/i)).toBeInTheDocument();
     expect(screen.getByText(/0 hits \/ 0 lookups/i)).toBeInTheDocument();
     expect(screen.getByText(/L3 ObjectShield: Not configured/i)).toBeInTheDocument();
@@ -221,8 +220,8 @@ describe('Live Mode zero-simState-leakage across all 5 views', () => {
     expect(screen.queryByText(/6480/)).not.toBeInTheDocument();
     expect(screen.queryByText(/120 Mbps/)).not.toBeInTheDocument();
 
-    // View 4: Telemetry & OASP — 0.00 tok/step, 0.0% APC, empty traces (zero fake 3.35 / 88.5% / sim traces)
-    await user.click(screen.getByRole('button', { name: /Telemetry & OASP/i }));
+    // View 4: Telemetry — 0.00 tok/step, 0.0% APC, empty traces (zero fake 3.35 / 88.5% / sim traces)
+    await user.click(screen.getByRole('button', { name: /^Telemetry$/i }));
     expect(screen.getByText(/No live OASP traces yet/i)).toBeInTheDocument();
     expect(screen.getAllByText(/0\.00/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText(/0\.0%/).length).toBeGreaterThanOrEqual(1);
@@ -230,10 +229,11 @@ describe('Live Mode zero-simState-leakage across all 5 views', () => {
     expect(screen.queryByText(/88\.5%/)).not.toBeInTheDocument();
     expect(screen.queryByText(/sess_octos_09f2a1/i)).not.toBeInTheDocument();
 
-    // View 5: AIOps Center — empty incidents, approvals, audit, tools (zero sim inc_41 / apr_91)
-    await user.click(screen.getByRole('button', { name: /AIOps Center/i }));
+    // View 5: AIOps — empty incidents, approvals, audit (zero sim inc_41 / apr_91)
+    await user.click(screen.getByRole('button', { name: /^AIOps$/i }));
     expect(screen.getByText(/No live or historical incidents recorded/i)).toBeInTheDocument();
     expect(screen.getByText(/No approval tickets recorded/i)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Audit Log/i }));
     expect(screen.getByText(/No audit log entries recorded yet/i)).toBeInTheDocument();
     expect(screen.queryByText(/inc_41/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/apr_91/i)).not.toBeInTheDocument();
@@ -263,6 +263,6 @@ describe('Live Mode zero-simState-leakage across all 5 views', () => {
     expect(screen.queryByText(/bms-910b1-01/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/bms-910b2-01/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/ms001/i)).not.toBeInTheDocument();
-    expect(screen.getAllByText(/Not configured/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/L3 ObjectShield: Not configured/i)).toBeInTheDocument();
   });
 });

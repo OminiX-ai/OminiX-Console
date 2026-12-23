@@ -138,7 +138,9 @@ export interface InterNodeLink {
   bandwidth_gbps: number;
   packet_loss_pct: number;
   measured_at_ms: number;
-  /** Optional display hint (e.g. "184.6 GB/s RoCE", "10GbE LAN", "TB5", "WAN") */
+  /** Optional physical/logical transport type from live OminiX-API v2 (e.g. "roce", "tb5_rdma", "kdn", "wan") */
+  transport?: string;
+  /** Optional display hint (e.g. "200 GbE RoCE", "80 Gbps TB5 RDMA", "10 GbE KDN Origin→Edge") */
   label?: string;
 }
 

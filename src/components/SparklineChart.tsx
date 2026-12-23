@@ -13,6 +13,7 @@ export interface MultiLineChartProps {
   title: string;
   subtitle?: string;
   unit?: string;
+  extraReadout?: string;
   series: ChartSeries[];
   height?: number;
   minY?: number;
@@ -24,16 +25,17 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
   title,
   subtitle,
   unit = '',
+  extraReadout,
   series,
-  height = 148,
+  height = 200,
   minY,
   maxY,
   ariaLabel,
 }) => {
-  const width = 460;
-  const padLeft = 42;
-  const padRight = 10;
-  const padTop = 12;
+  const width = 560;
+  const padLeft = 44;
+  const padRight = 12;
+  const padTop = 14;
   const padBottom = 18;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
@@ -63,43 +65,36 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
   });
 
   return (
-    <div className="panel chart-card">
+    <div className="chart-card">
       <div className="chart-header">
         <div>
           <h3 className="chart-title">{title}</h3>
           {subtitle && <p className="chart-subtitle">{subtitle}</p>}
         </div>
         <div className="chart-legend">
-          {!hasData && (
-          <text
-            x={padLeft + plotW / 2}
-            y={padTop + plotH / 2 + 4}
-            textAnchor="middle"
-            fill="#697c98"
-            fontSize="11"
-            fontFamily="var(--font-mono)"
-          >
-            Awaiting telemetry samples...
-          </text>
-        )}
-
-        {series.map((s) => {
+          {series.map((s) => {
             const latest = s.values[s.values.length - 1];
             return (
               <span key={s.id} className="legend-pill">
                 <span className="legend-dot" style={{ backgroundColor: s.color }} />
-                <span className="legend-label">{s.label}</span>
-                <strong className="mono">
+                <span>{s.label}</span>
+                <strong className="mono" style={{ color: 'var(--text-primary)' }}>
                   {latest !== undefined ? `${latest}${unit}` : '—'}
                 </strong>
               </span>
             );
           })}
+          {extraReadout && (
+            <span className="legend-pill mono" style={{ color: '#c4b5fd' }}>
+              {extraReadout}
+            </span>
+          )}
         </div>
       </div>
 
       <svg
         className="chart-svg"
+        style={{ height }}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={ariaLabel ?? title}
@@ -121,15 +116,15 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
               x2={width - padRight}
               y1={g.y}
               y2={g.y}
-              stroke="rgba(148,163,184,0.14)"
-              strokeDasharray="3 3"
+              stroke="rgba(255,255,255,0.065)"
+              strokeDasharray="3 4"
             />
             <text
-              x={padLeft - 6}
+              x={padLeft - 8}
               y={g.y + 3}
               textAnchor="end"
-              fill="#64748b"
-              fontSize="9.5"
+              fill="#606e85"
+              fontSize="10"
               fontFamily="var(--font-mono)"
             >
               {g.label}
@@ -142,8 +137,8 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
             x={padLeft + plotW / 2}
             y={padTop + plotH / 2 + 4}
             textAnchor="middle"
-            fill="#697c98"
-            fontSize="11"
+            fill="#606e85"
+            fontSize="11.5"
             fontFamily="var(--font-mono)"
           >
             Awaiting telemetry samples...
@@ -152,7 +147,9 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
 
         {series.map((s) => {
           if (s.values.length === 0) return null;
-          const pts = s.values.map((v, idx) => `${xFor(idx, s.values.length).toFixed(1)},${yFor(v).toFixed(1)}`);
+          const pts = s.values.map(
+            (v, idx) => `${xFor(idx, s.values.length).toFixed(1)},${yFor(v).toFixed(1)}`,
+          );
           const pathD = `M ${pts.join(' L ')}`;
           const areaD = `${pathD} L ${xFor(s.values.length - 1, s.values.length).toFixed(1)},${(padTop + plotH).toFixed(1)} L ${xFor(0, s.values.length).toFixed(1)},${(padTop + plotH).toFixed(1)} Z`;
           const lastX = xFor(s.values.length - 1, s.values.length);
@@ -167,8 +164,8 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
                 d={pathD}
                 fill="none"
                 stroke={s.color}
-                strokeWidth="1.9"
-                strokeDasharray={s.dashed ? '4 3' : undefined}
+                strokeWidth="1.8"
+                strokeDasharray={s.dashed ? '4 4' : undefined}
                 strokeLinejoin="round"
                 strokeLinecap="round"
               />
@@ -178,54 +175,5 @@ export const MultiLineChart: React.FC<MultiLineChartProps> = ({
         })}
       </svg>
     </div>
-  );
-};
-
-export interface SparklineProps {
-  values: number[];
-  color: string;
-  width?: number;
-  height?: number;
-  label?: string;
-}
-
-export const Sparkline: React.FC<SparklineProps> = ({
-  values,
-  color,
-  width = 136,
-  height = 36,
-  label = 'Metric sparkline',
-}) => {
-  if (values.length === 0) return null;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const pad = 4;
-  const pts = values
-    .map((v, i) => {
-      const x = pad + (values.length === 1 ? width - pad * 2 : (i / (values.length - 1)) * (width - pad * 2));
-      const y = height - pad - ((v - min) / span) * (height - pad * 2);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-
-  return (
-    <svg
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      className="sparkline-svg"
-      role="img"
-      aria-label={label}
-    >
-      <polyline
-        fill="none"
-        stroke={color}
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-        strokeLinecap="round"
-        points={pts}
-      />
-    </svg>
   );
 };

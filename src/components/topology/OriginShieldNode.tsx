@@ -1,6 +1,6 @@
 import React, { memo } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { Cloud, Database } from 'lucide-react';
+import { Cloud } from 'lucide-react';
 import type { OriginShieldFlowNode } from './types';
 
 export const OriginShieldNode: React.FC<NodeProps<OriginShieldFlowNode>> = memo(({ data }) => {
@@ -12,54 +12,30 @@ export const OriginShieldNode: React.FC<NodeProps<OriginShieldFlowNode>> = memo(
       className={`rf-shield-card ${active ? 'rf-shield-active' : 'rf-shield-standby'}`}
       aria-label="L3 Origin Shield"
     >
-      <div className="rf-card-top">
-        <div className="rf-card-identity">
-          <span className="rf-arch-pill rf-arch-pill-shield mono">
-            <Cloud size={10} /> L3 SHIELD
+      <div className="rf-card-row-1">
+        <div className="rf-card-title">
+          <span className={`rf-status-dot ${active ? 'rf-dot-violet' : 'rf-dot-standby'}`} />
+          <span className="rf-node-id" style={{ fontSize: 13 }}>
+            {active ? 'L3 Origin Shield' : 'L3 Shield · Standby'}
           </span>
         </div>
-        <span className={`rf-status-chip mono ${active ? 'rf-status-ready' : 'rf-status-standby'}`}>
-          <span className={`rf-status-dot ${active ? 'rf-dot-violet' : 'rf-dot-standby'}`} />
-          {active ? 'active' : 'standby'}
-        </span>
-      </div>
-
-      <div className="rf-shield-title mono">
-        {active ? 'L3 S3/R2 Origin Shield' : 'L3 Shield · Standby'}
+        <Cloud size={13} color={active ? '#c4b5fd' : '#64748b'} />
       </div>
 
       {active ? (
-        <div className="rf-shield-stats mono">
-          <div className="rf-shield-row">
-            <span>Bucket</span>
-            <strong>{shield.bucket}</strong>
-          </div>
-          <div className="rf-shield-row">
-            <span>LMKDN001</span>
-            <strong>
-              {shield.stored_objects.toLocaleString()} ({shield.stored_gb.toFixed(1)} GiB)
-            </strong>
-          </div>
-          <div className="rf-shield-row">
-            <span>WAN / Dedup</span>
-            <strong style={{ color: '#6ee7b7' }}>
-              {shield.wan_throughput_mbps} Mbps · {shield.dedup_ratio}×
-            </strong>
-          </div>
+        <div className="rf-shield-meta mono">
+          <span>{shield.bucket}</span>
+          <span>
+            {shield.stored_objects.toLocaleString()} chunks · {shield.stored_gb.toFixed(1)} GiB
+          </span>
+          <span style={{ color: '#6ee7b7' }}>
+            {shield.wan_throughput_mbps} Mbps · {shield.dedup_ratio}× dedup
+          </span>
         </div>
       ) : (
-        <div className="rf-shield-empty mono">
-          <div className="rf-shield-row">
-            <span>
-              <Database size={10} style={{ verticalAlign: 'middle', marginRight: 4 }} />
-              Status
-            </span>
-            <span>Not configured</span>
-          </div>
-          <div className="rf-shield-row">
-            <span>Objects</span>
-            <span>0 objects · 0 Mbps (idle)</span>
-          </div>
+        <div className="rf-shield-meta mono">
+          <span>Not configured</span>
+          <span style={{ color: 'var(--text-muted)' }}>0 objects · 0 Mbps (idle)</span>
         </div>
       )}
 

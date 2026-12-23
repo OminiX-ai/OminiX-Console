@@ -1,18 +1,19 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Eye, Layers, Play, Trash2, X, Zap } from 'lucide-react';
+import { Download, Eye, Plus, Trash2, X } from 'lucide-react';
 import { useConsole } from '../context/ConsoleContext';
 import { StatusBadge, modelStateTone } from '../components/StatusBadge';
 import type { ModelCatalogEntry } from '../types/ominix';
 import { formatContextTokens } from '../utils/format';
 
+type FilterGroup = 'all' | 'llm_vlm' | 'audio' | 'vision';
+
 export const ModelsResidencyView: React.FC = () => {
   const { models, topology, loadModel, unloadModel } = useConsole();
 
-  const [modalityFilter, setModalityFilter] = useState<string>('all');
-  const [qosFilter, setQosFilter] = useState<string>('all');
+  const [filter, setFilter] = useState<FilterGroup>('all');
   const [modalAction, setModalAction] = useState<{
     kind: 'load' | 'unload';
-    model: ModelCatalogEntry;
+    modelId: string;
   } | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string>('');
   const [forceUnload, setForceUnload] = useState(false);
@@ -20,58 +21,74 @@ export const ModelsResidencyView: React.FC = () => {
 
   const filteredModels = useMemo(() => {
     return models.filter((m) => {
-      if (modalityFilter !== 'all' && m.modality !== modalityFilter) return false;
-      if (qosFilter !== 'all' && m.latency_class !== qosFilter) return false;
+      if (filter === 'all') return true;
+      if (filter === 'llm_vlm') return m.modality === 'llm' || m.modality === 'vlm';
+      if (filter === 'audio') {
+        return m.modality === 'asr' || m.modality === 'tts' || m.modality === 'realtime_h3';
+      }
+      if (filter === 'vision') return m.vision || m.modality === 'vlm' || m.modality === 'ocr';
       return true;
     });
-  }, [models, modalityFilter, qosFilter]);
+  }, [models, filter]);
 
-  const counts = useMemo(() => {
-    return {
+  const counts = useMemo(
+    () => ({
       ready: models.filter((m) => m.state === 'ready').length,
       warming: models.filter((m) => m.state === 'warming').length,
       cold: models.filter((m) => m.state === 'cold' || m.state === 'unloaded').length,
-      draining: models.filter((m) => m.state === 'draining').length,
       realtimeQos: models.filter((m) => m.qos_reserved).length,
-    };
-  }, [models]);
+    }),
+    [models],
+  );
 
-  const openModal = (kind: 'load' | 'unload', model: ModelCatalogEntry) => {
+  const maxFootprint = useMemo(
+    () => Math.max(64, ...models.map((m) => m.memory_footprint_gb)),
+    [models],
+  );
+
+  const modalModel: ModelCatalogEntry | null = useMemo(() => {
+    if (!modalAction) return null;
+    return models.find((m) => m.model_id === modalAction.modelId) ?? models[0] ?? null;
+  }, [modalAction, models]);
+
+  const openModal = (kind: 'load' | 'unload', model?: ModelCatalogEntry) => {
+    const target = model ?? models[0];
+    if (!target) return;
     const runningNode = topology.nodes.find((n) =>
-      n.workers.some((w) => w.model_id === model.model_id),
+      (n.workers ?? []).some((w) => w.model_id === target.model_id),
     );
-    const diskNode = topology.nodes.find((n) => model.disk_nodes.includes(n.node_id));
+    const diskNode = topology.nodes.find((n) => (target.disk_nodes ?? []).includes(n.node_id));
     setSelectedNodeId(
       kind === 'unload'
         ? runningNode?.node_id ?? ''
         : diskNode?.node_id ?? topology.nodes[0]?.node_id ?? '',
     );
     setForceUnload(false);
-    setModalAction({ kind, model });
+    setModalAction({ kind, modelId: target.model_id });
   };
 
   const handleConfirmModal = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!modalAction) return;
+    if (!modalAction || !modalModel) return;
     setSubmitting(true);
     try {
       const modelType =
-        modalAction.model.modality === 'asr'
+        modalModel.modality === 'asr'
           ? 'asr'
-          : modalAction.model.modality === 'tts'
+          : modalModel.modality === 'tts'
             ? 'tts'
-            : modalAction.model.modality === 'vlm'
+            : modalModel.modality === 'vlm'
               ? 'vlm'
               : 'llm';
       if (modalAction.kind === 'load') {
         await loadModel({
-          model: modalAction.model.model_id,
+          model: modalModel.model_id,
           node_id: selectedNodeId || undefined,
           model_type: modelType,
         });
       } else {
         await unloadModel({
-          model: modalAction.model.model_id,
+          model: modalModel.model_id,
           node_id: selectedNodeId || undefined,
           model_type: modelType,
           force: forceUnload,
@@ -83,277 +100,277 @@ export const ModelsResidencyView: React.FC = () => {
     }
   };
 
-  const getCellState = (model: ModelCatalogEntry, nodeId: string) => {
-    const node = topology.nodes.find((n) => n.node_id === nodeId);
-    if (!node) return { label: '—', cls: 'hm-empty' };
-    const worker = (node.workers ?? []).find((w) => w.model_id === model.model_id);
-    if (worker) {
-      if (worker.state === 'starting') return { label: 'WARMING', cls: 'hm-warming' };
-      return { label: `READY (${worker.active_slots})`, cls: 'hm-ready' };
+  const placementNodesFor = (model: ModelCatalogEntry) => {
+    const pills: Array<{ nodeId: string; status: 'ready' | 'warming' | 'disk'; slots?: number }> =
+      [];
+    for (const n of topology.nodes) {
+      const worker = (n.workers ?? []).find((w) => w.model_id === model.model_id);
+      if (worker) {
+        pills.push({
+          nodeId: n.node_id,
+          status: worker.state === 'starting' ? 'warming' : 'ready',
+          slots: worker.active_slots,
+        });
+      } else if (
+        (model.disk_nodes ?? []).includes(n.node_id) ||
+        (n.disk_models ?? []).some((dm) => dm.model_id === model.model_id)
+      ) {
+        pills.push({ nodeId: n.node_id, status: 'disk' });
+      }
     }
-    const onDisk =
-      (model.disk_nodes ?? []).includes(nodeId) ||
-      (node.disk_models ?? []).some((dm) => dm.model_id === model.model_id);
-    if (onDisk) return { label: 'DISK', cls: 'hm-disk' };
-    return { label: '·', cls: 'hm-empty' };
+    return pills;
   };
 
-  const qosTone = (q: string) =>
-    q === 'realtime' ? 'rose' : q === 'interactive' ? 'cyan' : 'slate';
-
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* KPI summary */}
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <div className="kpi-label">Ready Models</div>
-          <div className="kpi-value" style={{ color: '#6ee7b7' }}>
-            {counts.ready}
-          </div>
-          <div className="kpi-sub">Active replicas serving traffic</div>
+    <>
+      {/* Section 1: Sleek Inline Metric Strip + Modality Filters + Primary Action */}
+      <div className="view-toolbar">
+        <div className="inline-vitals">
+          <span className="vital-item">
+            <strong style={{ color: '#6ee7b7' }}>{counts.ready}</strong> Ready
+          </span>
+          <span className="vital-sep" />
+          <span className="vital-item">
+            <strong style={{ color: '#fcd34d' }}>{counts.warming}</strong> Warming
+          </span>
+          <span className="vital-sep" />
+          <span className="vital-item">
+            <strong style={{ color: '#7dd3fc' }}>{counts.cold}</strong> Cold
+          </span>
+          <span className="vital-sep" />
+          <span className="vital-item">
+            <strong style={{ color: '#fda4af' }}>{counts.realtimeQos}</strong> Realtime QoS
+          </span>
         </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Warming (Single-Flight)</div>
-          <div className="kpi-value" style={{ color: '#fcd34d' }}>
-            {counts.warming}
+
+        <div className="row-actions" style={{ gap: 10 }}>
+          <div className="chip-row" role="group" aria-label="Filter models by modality">
+            {(
+              [
+                ['all', 'All'],
+                ['llm_vlm', 'LLM / VLM'],
+                ['audio', 'Audio'],
+                ['vision', 'Vision'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`chip ${filter === key ? 'active' : ''}`}
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
           </div>
-          <div className="kpi-sub">Coalesced cold-start loading</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">Cold (Disk-Cached)</div>
-          <div className="kpi-value" style={{ color: '#7dd3fc' }}>
-            {counts.cold}
-          </div>
-          <div className="kpi-sub">Instant on-demand placement</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">
-            QoS Realtime Reserved <Zap size={13} />
-          </div>
-          <div className="kpi-value" style={{ color: '#fda4af' }}>
-            {counts.realtimeQos}
-          </div>
-          <div className="kpi-sub">H3 / ASR / TTS jitter-isolated slots</div>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={models.length === 0}
+            onClick={() => openModal('load')}
+          >
+            <Plus size={14} /> Load Model
+          </button>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="panel" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div className="chip-row">
-          <span className="muted-text" style={{ marginRight: 4 }}>Modality:</span>
-          {['all', 'vlm', 'llm', 'realtime_h3', 'asr', 'tts', 'ocr'].map((m) => (
-            <button
-              key={m}
-              type="button"
-              className={`chip mono ${modalityFilter === m ? 'active' : ''}`}
-              onClick={() => setModalityFilter(m)}
-            >
-              {m}
-            </button>
-          ))}
-        </div>
-        <div className="chip-row">
-          <span className="muted-text" style={{ marginRight: 4 }}>QoS Class:</span>
-          {['all', 'realtime', 'interactive', 'batch'].map((q) => (
-            <button
-              key={q}
-              type="button"
-              className={`chip mono ${qosFilter === q ? 'active' : ''}`}
-              onClick={() => setQosFilter(q)}
-            >
-              {q}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Model × Node Residency Heatmap */}
-      <div className="panel">
-        <div className="panel-header">
-          <div>
-            <h2 className="panel-title">
-              <Layers size={15} /> Heterogeneous Model × Node Residency Heatmap
-            </h2>
-            <p className="muted-text">
-              Live residency across Ascend 910B RoCE Pods, Mac Studio MLX Edge, and CUDA nodes
-            </p>
-          </div>
-          <div className="chip-row">
-            <span className="heatmap-cell hm-ready">READY (slots)</span>
-            <span className="heatmap-cell hm-warming">WARMING</span>
-            <span className="heatmap-cell hm-disk">DISK (Cold)</span>
-          </div>
-        </div>
+      {/* Section 2: Single High-Craft Unified Model Residency Table */}
+      <section className="surface" aria-label="Model Residency Matrix">
         <div className="table-wrap">
-          <table className="data-table">
+          <table className="data-table spacious-rows">
             <thead>
               <tr>
                 <th>Model</th>
-                {topology.nodes.map((n) => (
-                  <th key={n.node_id} className="mono">
-                    {n.node_id}
-                  </th>
-                ))}
+                <th>Residency</th>
+                <th>Placement &amp; Replicas</th>
+                <th style={{ width: 170 }}>Memory Footprint</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredModels.length === 0 ? (
                 <tr>
-                  <td colSpan={Math.max(2, topology.nodes.length + 1)} className="muted-text" style={{ textAlign: 'center', padding: 18 }}>
+                  <td colSpan={5} className="muted-text" style={{ textAlign: 'center', padding: 28 }}>
                     {models.length === 0
                       ? 'No models reported by control plane yet.'
-                      : 'No models match active modality / QoS filters.'}
+                      : 'No models match active modality filter.'}
                   </td>
                 </tr>
               ) : (
-                filteredModels.map((model) => (
-                <tr key={model.model_id}>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{model.display_name}</div>
-                    <div className="muted-text mono" style={{ fontSize: 10.5 }}>
-                      {model.model_id}
-                    </div>
-                  </td>
-                  {topology.nodes.map((n) => {
-                    const cell = getCellState(model, n.node_id);
-                    return (
-                      <td key={n.node_id}>
-                        <span className={`heatmap-cell ${cell.cls}`}>{cell.label}</span>
+                filteredModels.map((m) => {
+                  const placements = placementNodesFor(m);
+                  const footprintPct = Math.min(100, (m.memory_footprint_gb / maxFootprint) * 100);
+                  return (
+                    <tr key={m.model_id}>
+                      <td>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                            {m.display_name}
+                          </span>
+                          {m.vision && (
+                            <span className="badge badge-violet">
+                              <Eye size={10} /> Vision
+                            </span>
+                          )}
+                          {m.qos_reserved && (
+                            <StatusBadge label="Realtime QoS" tone="rose" mono />
+                          )}
+                        </div>
+                        <div className="muted-text mono" style={{ fontSize: 11, marginTop: 2 }}>
+                          {m.modality} · ctx {formatContextTokens(m.context_window)} ·{' '}
+                          {m.supported_arch.join('/')}
+                          {m.kdn_profile_id ? ` · ${m.kdn_profile_id}` : ''}
+                        </div>
                       </td>
-                    );
-                  })}
-                </tr>
-              )))}
+
+                      <td>
+                        <StatusBadge
+                          label={m.state.toUpperCase()}
+                          tone={modelStateTone(m.state)}
+                          pulse={m.state === 'ready' || m.state === 'warming'}
+                          mono
+                        />
+                      </td>
+
+                      <td>
+                        <div className="chip-row">
+                          <span className="mono muted-text" style={{ marginRight: 4, fontSize: 11.5 }}>
+                            {m.replicas}/{m.max_replicas}
+                          </span>
+                          {placements.slice(0, 5).map((p) => (
+                            <StatusBadge
+                              key={p.nodeId}
+                              label={
+                                p.status === 'ready'
+                                  ? `${p.nodeId} (${p.slots ?? 0})`
+                                  : p.status === 'warming'
+                                    ? `${p.nodeId} · warm`
+                                    : `${p.nodeId} · disk`
+                              }
+                              tone={
+                                p.status === 'ready'
+                                  ? 'emerald'
+                                  : p.status === 'warming'
+                                    ? 'amber'
+                                    : 'slate'
+                              }
+                              mono
+                            />
+                          ))}
+                          {placements.length > 5 && (
+                            <span className="muted-text mono" style={{ fontSize: 11 }}>
+                              +{placements.length - 5}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      <td>
+                        <div
+                          className="mono"
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            fontSize: 11.5,
+                            marginBottom: 4,
+                          }}
+                        >
+                          <span>{m.memory_footprint_gb.toFixed(1)} GiB</span>
+                        </div>
+                        <div className="meter-track">
+                          <div
+                            className="meter-fill"
+                            style={{
+                              width: `${footprintPct}%`,
+                              background:
+                                m.state === 'ready'
+                                  ? '#22d3ee'
+                                  : m.state === 'warming'
+                                    ? '#f59e0b'
+                                    : '#475569',
+                            }}
+                          />
+                        </div>
+                      </td>
+
+                      <td style={{ textAlign: 'right' }}>
+                        <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-primary"
+                            onClick={() => openModal('load', m)}
+                          >
+                            Load
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            disabled={m.state === 'cold' && m.replicas === 0}
+                            onClick={() => openModal('unload', m)}
+                          >
+                            <Trash2 size={12} /> Unload
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
 
-      {/* Multi-Model Control Table */}
-      <div className="panel">
-        <div className="panel-header">
-          <div>
-            <h3 className="panel-title">Model Catalog & On-Demand Lifecycle Controls</h3>
-            <p className="muted-text">
-              Trigger Single-Flight loads (<span className="mono">POST /v1/models/load</span>) or graceful evictions (<span className="mono">POST /v1/models/unload</span>)
-            </p>
-          </div>
-        </div>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Model</th>
-                <th>State</th>
-                <th>QoS Class</th>
-                <th>Modality / Cap</th>
-                <th>Replicas</th>
-                <th>Footprint</th>
-                <th>Context</th>
-                <th>Arch</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredModels.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="muted-text" style={{ textAlign: 'center', padding: 18 }}>
-                    {models.length === 0
-                      ? 'No models reported by control plane yet.'
-                      : 'No models match active modality / QoS filters.'}
-                  </td>
-                </tr>
-              ) : (
-                filteredModels.map((m) => (
-                <tr key={m.model_id}>
-                  <td>
-                    <div style={{ fontWeight: 600 }}>{m.display_name}</div>
-                    <div className="muted-text mono" style={{ fontSize: 10.5 }}>
-                      {m.kdn_profile_id ? `kdn: ${m.kdn_profile_id}` : m.model_id}
-                    </div>
-                  </td>
-                  <td>
-                    <StatusBadge
-                      label={m.state.toUpperCase()}
-                      tone={modelStateTone(m.state)}
-                      pulse={m.state === 'ready' || m.state === 'warming'}
-                      mono
-                    />
-                  </td>
-                  <td>
-                    <StatusBadge
-                      label={m.qos_reserved ? `${m.latency_class} · PIN` : m.latency_class}
-                      tone={qosTone(m.latency_class)}
-                      mono
-                    />
-                  </td>
-                  <td>
-                    <div className="chip-row">
-                      <StatusBadge label={m.modality} tone="slate" mono />
-                      {m.vision && (
-                        <span className="badge badge-violet">
-                          <Eye size={10} /> Vision
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="mono">
-                    {m.replicas} / {m.max_replicas}
-                  </td>
-                  <td className="mono">{m.memory_footprint_gb.toFixed(1)} GiB</td>
-                  <td className="mono">{formatContextTokens(m.context_window)}</td>
-                  <td className="mono">{m.supported_arch.join(', ')}</td>
-                  <td>
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => openModal('load', m)}
-                      >
-                        <Play size={12} /> Load on Node
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-sm"
-                        disabled={m.state === 'cold' && m.replicas === 0}
-                        onClick={() => openModal('unload', m)}
-                      >
-                        <Trash2 size={12} /> Unload
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              )))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Load / Unload Modal */}
-      {modalAction && (
+      {/* On-Demand Load / Unload Modal */}
+      {modalAction && modalModel && (
         <div
           className="modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label={modalAction.kind === 'load' ? 'Load Model on Node' : 'Unload Model'}
+          onClick={() => setModalAction(null)}
         >
-          <form className="modal-card" onSubmit={(e) => void handleConfirmModal(e)}>
+          <form
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleConfirmModal(e)}
+          >
             <div className="modal-header">
               <div>
                 <h3>
                   {modalAction.kind === 'load' ? 'Load Model on Node' : 'Unload Model Replica'}
                 </h3>
-                <p className="muted-text mono">{modalAction.model.display_name}</p>
+                <p className="muted-text mono">{modalModel.display_name}</p>
               </div>
               <button
                 type="button"
-                className="btn btn-ghost btn-icon"
+                className="icon-btn"
                 onClick={() => setModalAction(null)}
                 aria-label="Close modal"
               >
                 <X size={16} />
               </button>
             </div>
+
+            {modalAction.kind === 'load' && (
+              <label className="field-label">
+                Model
+                <select
+                  className="select mono"
+                  value={modalModel.model_id}
+                  onChange={(e) =>
+                    setModalAction({ kind: 'load', modelId: e.target.value })
+                  }
+                >
+                  {models.map((m) => (
+                    <option key={m.model_id} value={m.model_id}>
+                      {m.display_name} ({m.state})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <label className="field-label">
               Target Cluster Node
@@ -364,7 +381,7 @@ export const ModelsResidencyView: React.FC = () => {
               >
                 <option value="">Auto Placement Solver (Best Available)</option>
                 {topology.nodes.map((n) => {
-                  const hasDisk = modalAction.model.disk_nodes.includes(n.node_id);
+                  const hasDisk = (modalModel.disk_nodes ?? []).includes(n.node_id);
                   return (
                     <option key={n.node_id} value={n.node_id}>
                       {n.node_id} ({n.hardware.arch} · free {n.memory.free_reclaimable_gb.toFixed(0)} GiB
@@ -375,27 +392,27 @@ export const ModelsResidencyView: React.FC = () => {
               </select>
             </label>
 
-            <div className="code-block">
+            <pre className="code-block">
               {modalAction.kind === 'load'
                 ? `POST /v1/models/load\n${JSON.stringify(
                     {
-                      model: modalAction.model.model_id,
+                      model: modalModel.model_id,
                       node_id: selectedNodeId || undefined,
-                      model_type: modalAction.model.modality,
+                      model_type: modalModel.modality,
                     },
                     null,
                     2,
                   )}`
                 : `POST /v1/models/unload\n${JSON.stringify(
                     {
-                      model: modalAction.model.model_id,
+                      model: modalModel.model_id,
                       node_id: selectedNodeId || undefined,
                       force: forceUnload,
                     },
                     null,
                     2,
                   )}`}
-            </div>
+            </pre>
 
             {modalAction.kind === 'unload' && (
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
@@ -432,6 +449,6 @@ export const ModelsResidencyView: React.FC = () => {
           </form>
         </div>
       )}
-    </div>
+    </>
   );
 };

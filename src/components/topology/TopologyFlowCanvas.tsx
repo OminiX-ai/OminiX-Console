@@ -2,9 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Background,
   BackgroundVariant,
-  Controls,
   MiniMap,
-  Panel,
   ReactFlow,
   ReactFlowProvider,
   useEdgesState,
@@ -15,7 +13,7 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Map as MapIcon, Maximize2, RotateCcw } from 'lucide-react';
+import { Map as MapIcon, Maximize2, Minus, Plus, RotateCcw, Table2 } from 'lucide-react';
 import type { L3ShieldInfo, TopologySnapshot } from '../../types/ominix';
 import { ComputeNodeCard } from './ComputeNodeCard';
 import { FabricEdge } from './FabricEdge';
@@ -36,7 +34,7 @@ const EDGE_TYPES = {
 
 function miniMapColor(node: Node): string {
   if (node.type === 'originShield') return '#a78bfa';
-  if (node.type === 'podGroup') return 'rgba(245, 158, 11, 0.35)';
+  if (node.type === 'podGroup') return 'rgba(245, 158, 11, 0.34)';
   const arch = (
     node.data as { node?: { hardware?: { arch?: string } } } | undefined
   )?.node?.hardware?.arch?.toLowerCase();
@@ -52,6 +50,8 @@ export interface TopologyFlowCanvasProps {
   kdnTransferMbps: number;
   selectedNodeId: string | null;
   onSelectNode: (nodeId: string) => void;
+  onClearSelection: () => void;
+  onOpenNodesTable: () => void;
 }
 
 const TopologyFlowInner: React.FC<TopologyFlowCanvasProps> = ({
@@ -60,8 +60,10 @@ const TopologyFlowInner: React.FC<TopologyFlowCanvasProps> = ({
   kdnTransferMbps,
   selectedNodeId,
   onSelectNode,
+  onClearSelection,
+  onOpenNodesTable,
 }) => {
-  const { fitView } = useReactFlow();
+  const { fitView, zoomIn, zoomOut } = useReactFlow();
   const [showMiniMap, setShowMiniMap] = useState(true);
   const customPositionsRef = useRef<Map<string, { x: number; y: number }>>(new Map());
   const prevStructuralSigRef = useRef<string>('');
@@ -81,7 +83,6 @@ const TopologyFlowInner: React.FC<TopologyFlowCanvasProps> = ({
   const [nodes, setNodes, onNodesChange] = useNodesState<TopologyFlowNode>(computed.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<TopologyFlowEdge>(computed.edges);
 
-  // Sync live telemetry/selection updates while preserving user-dragged node positions
   useEffect(() => {
     const sig = [
       ...topology.pods.map((p) => p.pod_id),
@@ -104,7 +105,7 @@ const TopologyFlowInner: React.FC<TopologyFlowCanvasProps> = ({
 
     if (structureChanged && computed.nodes.length > 0) {
       const raf = requestAnimationFrame(() => {
-        void fitView({ padding: 0.14, duration: 240 });
+        void fitView({ padding: 0.14, maxZoom: 1.15, duration: 240 });
       });
       return () => cancelAnimationFrame(raf);
     }
@@ -129,23 +130,23 @@ const TopologyFlowInner: React.FC<TopologyFlowCanvasProps> = ({
     setNodes(computed.nodes);
     setEdges(computed.edges);
     requestAnimationFrame(() => {
-      void fitView({ padding: 0.14, duration: 280 });
+      void fitView({ padding: 0.14, maxZoom: 1.15, duration: 280 });
     });
   }, [computed, setNodes, setEdges, fitView]);
 
   const handleFitView = useCallback(() => {
-    void fitView({ padding: 0.14, duration: 240 });
+    void fitView({ padding: 0.14, maxZoom: 1.15, duration: 240 });
   }, [fitView]);
 
   return (
     <div
-      className="rf-canvas-shell"
+      className="rf-fullbleed"
       role="region"
       aria-label="Global Fleet Topology Graph"
     >
       {topology.nodes.length === 0 ? (
         <div className="rf-empty-overlay">
-          <div className="mono" style={{ fontSize: 13, color: '#cbd5e1' }}>
+          <div className="mono" style={{ fontSize: 13.5, color: '#cbd5e1' }}>
             No cluster nodes registered yet
           </div>
           <p className="muted-text">
@@ -160,11 +161,12 @@ const TopologyFlowInner: React.FC<TopologyFlowCanvasProps> = ({
           onEdgesChange={onEdgesChange}
           onNodeClick={handleNodeClick}
           onNodeDragStop={handleNodeDragStop}
+          onPaneClick={onClearSelection}
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           className="dark"
           fitView
-          fitViewOptions={{ padding: 0.14 }}
+          fitViewOptions={{ padding: 0.14, maxZoom: 1.15 }}
           minZoom={0.35}
           maxZoom={1.75}
           nodesConnectable={false}
@@ -173,54 +175,83 @@ const TopologyFlowInner: React.FC<TopologyFlowCanvasProps> = ({
         >
           <Background
             variant={BackgroundVariant.Dots}
-            gap={20}
-            size={1.2}
-            color="#22314a"
+            gap={22}
+            size={1.15}
+            color="rgba(255, 255, 255, 0.11)"
           />
-          <Controls showInteractive={false} position="bottom-left" />
           {showMiniMap && (
             <MiniMap
-              position="bottom-right"
+              position="bottom-left"
               pannable
               zoomable
               nodeColor={miniMapColor}
-              maskColor="rgba(7, 11, 17, 0.76)"
+              maskColor="rgba(8, 10, 15, 0.78)"
               style={{
-                backgroundColor: '#0a0f1a',
-                border: '1px solid #1d2a40',
-                borderRadius: 8,
+                backgroundColor: 'rgba(13, 17, 26, 0.85)',
+                border: '1px solid rgba(255, 255, 255, 0.08)',
+                borderRadius: 10,
+                margin: 16,
               }}
             />
           )}
-          <Panel position="top-right" className="rf-toolbar-panel">
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={handleFitView}
-              title="Fit topology to viewport"
-            >
-              <Maximize2 size={12} /> Fit View
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={handleResetLayout}
-              title="Reset node positions to auto-layout"
-            >
-              <RotateCcw size={12} /> Reset Layout
-            </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${showMiniMap ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setShowMiniMap((v) => !v)}
-              aria-pressed={showMiniMap}
-              title="Toggle MiniMap"
-            >
-              <MapIcon size={12} /> MiniMap
-            </button>
-          </Panel>
         </ReactFlow>
       )}
+
+      {/* Bottom-Center Floating Glass Canvas Dock */}
+      <div className="hud-canvas-dock" role="toolbar" aria-label="Topology Canvas Controls">
+        <button
+          type="button"
+          className="dock-btn"
+          onClick={handleFitView}
+          title="Fit topology to viewport"
+        >
+          <Maximize2 size={13} /> Fit View
+        </button>
+        <button
+          type="button"
+          className="dock-btn"
+          onClick={handleResetLayout}
+          title="Reset node positions to auto-layout"
+        >
+          <RotateCcw size={13} /> Reset Layout
+        </button>
+        <button
+          type="button"
+          className="dock-btn"
+          onClick={onOpenNodesTable}
+          title="Open registered cluster nodes sheet"
+        >
+          <Table2 size={13} /> Nodes Table
+        </button>
+        <button
+          type="button"
+          className={`dock-btn ${showMiniMap ? 'active' : ''}`}
+          onClick={() => setShowMiniMap((v) => !v)}
+          aria-pressed={showMiniMap}
+          title="Toggle MiniMap"
+        >
+          <MapIcon size={13} /> MiniMap
+        </button>
+        <span className="dock-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className="dock-btn"
+          aria-label="Zoom out"
+          title="Zoom out"
+          onClick={() => void zoomOut({ duration: 160 })}
+        >
+          <Minus size={13} />
+        </button>
+        <button
+          type="button"
+          className="dock-btn"
+          aria-label="Zoom in"
+          title="Zoom in"
+          onClick={() => void zoomIn({ duration: 160 })}
+        >
+          <Plus size={13} />
+        </button>
+      </div>
     </div>
   );
 };

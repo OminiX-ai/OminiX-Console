@@ -1,7 +1,6 @@
 import React from 'react';
-import { ArrowRight, Database, HardDrive, Layers, Lock, Zap } from 'lucide-react';
+import { ArrowRight, Database, Layers, Lock } from 'lucide-react';
 import { useConsole } from '../context/ConsoleContext';
-import { MultiLineChart } from '../components/SparklineChart';
 import { StatusBadge } from '../components/StatusBadge';
 import { formatBytes, formatNumber } from '../utils/format';
 
@@ -48,415 +47,262 @@ export const KdnPrefillView: React.FC = () => {
   const policyPct = (n: number) =>
     rawTotalPolicy > 0 ? ((n / rawTotalPolicy) * 100).toFixed(0) : '0';
 
-  const originReplicas = replicas.filter((r) => r.role === 'origin_prefill');
-  const edgeReplicas = replicas.filter((r) => r.role !== 'origin_prefill');
-  const originSubtitle =
-    originReplicas.length > 0
-      ? originReplicas
-          .map((r) => r.node_id)
-          .slice(0, 3)
-          .join(', ')
-      : 'No origin_prefill replicas';
-  const edgeSubtitle =
-    edgeReplicas.length > 0
-      ? edgeReplicas
-          .map((r) => `${r.node_id} (${r.arch})`)
-          .slice(0, 2)
-          .join(', ')
-      : 'No edge/colocated replicas';
+  const tiers = [
+    {
+      name: 'L1 · HBM / VRAM',
+      pct: l1Pct,
+      hits: dataPlane.l1_hits_total,
+      entries: telemetry.l3_kdn.total_kv_entries,
+      color: '#10b981',
+    },
+    {
+      name: 'L1.5 · Host RAM',
+      pct: l15Pct,
+      hits: dataPlane.l15_hits_total,
+      entries: telemetry.l3_kdn.total_ram_entries,
+      color: '#22d3ee',
+    },
+    {
+      name: 'L2 · Local NVMe',
+      pct: l2Pct,
+      hits: dataPlane.l2_hits_total,
+      entries: telemetry.l3_kdn.total_disk_entries,
+      color: '#a78bfa',
+    },
+    {
+      name: 'L3 · Origin Shield',
+      pct: l3Pct,
+      hits: dataPlane.l3_hits_total,
+      entries: telemetry.l3_kdn.total_l3_entries,
+      color: '#f59e0b',
+      subNote: l3Shield.configured
+        ? `${l3Shield.bucket} · ${l3Shield.rtt_ms}ms`
+        : 'L3 ObjectShield: Not configured',
+    },
+  ];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      {/* KPI strip */}
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <div className="kpi-label">
-            Aggregate KDN Hit Rate <Layers size={13} />
-          </div>
-          <div className="kpi-value" style={{ color: '#6ee7b7' }}>
-            {overallHitPct.toFixed(1)}%
-          </div>
-          <div className="kpi-sub">
-            {formatNumber(totalHits)} hits / {formatNumber(rawTotalLookups)} lookups
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">
-            Origin → Edge KV Throughput <Zap size={13} />
-          </div>
-          <div className="kpi-value" style={{ color: '#67e8f9' }}>
-            {(transferMbps / 8).toFixed(transferMbps > 0 && transferMbps < 8 ? 1 : 0)}{' '}
-            <span style={{ fontSize: 13 }}>MB/s</span>
-          </div>
-          <div className="kpi-sub">
-            {transferMbps > 0 ? `${transferMbps.toFixed(1)} Mbps` : '0 Mbps (idle)'} ·{' '}
-            {formatNumber(dataPlane.prefill_offloads_succeeded_total)} offloads OK
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">
-            Compression Ratio <HardDrive size={13} />
-          </div>
-          <div className="kpi-value" style={{ color: '#c4b5fd' }}>
-            {compressionRatio > 0 ? `${compressionRatio.toFixed(2)}×` : '—'}
-          </div>
-          <div className="kpi-sub">
-            NVFP4/MXFP4 + Bitplane · saved {formatBytes(dataPlane.kdn_compression_bytes_saved_total)}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label">
-            SWA Tail Recompute <Database size={13} />
-          </div>
-          <div className="kpi-value" style={{ color: '#fcd34d' }}>
-            {swaRecomputeMs.toFixed(1)} <span style={{ fontSize: 13 }}>ms</span>
-          </div>
-          <div className="kpi-sub">
-            {formatNumber(dataPlane.swa_recompute_hints_total)} hints ·{' '}
-            {formatNumber(dataPlane.swa_recompute_tokens_total)} tok
-          </div>
-        </div>
-      </div>
-
-      {/* Prefill-as-a-Service Visual Flow Diagram */}
-      <div className="panel">
-        <div className="panel-header">
+    <>
+      {/* Section 1: Unified Full-Width 4-Tier Cache Waterfall Container */}
+      <section className="surface" aria-label="4-Tier KDN Cache Waterfall">
+        <div className="section-header">
           <div>
-            <h2 className="panel-title">
-              Prefill-as-a-Service & LMKDN001 Origin → Edge KV Transfer Flow
+            <h2 className="section-title">
+              <Layers size={15} /> 4-Tier KDN Cache Waterfall (L1 → L1.5 → L2 → L3)
             </h2>
             <p className="muted-text">
-              Live disaggregated prefill orchestration driven by <span className="mono">lmkdn::PrefillTransferPlan::decide()</span>
+              {formatNumber(totalHits)} hits / {formatNumber(rawTotalLookups)} lookups · NVFP4/MXFP4 + Bitplane wire compression
             </p>
           </div>
-          <div className="chip-row">
+
+          <div className="inline-vitals">
+            <span className="vital-item">
+              <strong style={{ color: '#6ee7b7' }}>{overallHitPct.toFixed(1)}%</strong> Hit Rate
+            </span>
+            <span className="vital-sep" />
+            <span className="vital-item">
+              <strong style={{ color: '#67e8f9' }}>
+                {transferMbps > 0 ? `${transferMbps.toFixed(1)} Mbps` : '0 Mbps (idle)'}
+              </strong>{' '}
+              Origin → Edge
+            </span>
+            <span className="vital-sep" />
+            <span className="vital-item">
+              <strong style={{ color: '#c4b5fd' }}>
+                {compressionRatio > 0 ? `${compressionRatio.toFixed(2)}×` : '—'}
+              </strong>{' '}
+              Compression ({formatBytes(dataPlane.kdn_compression_bytes_saved_total)} saved)
+            </span>
+            <span className="vital-sep" />
+            <span className="vital-item">
+              <strong style={{ color: '#fcd34d' }}>{swaRecomputeMs.toFixed(1)} ms</strong> SWA Tail
+            </span>
+          </div>
+        </div>
+
+        <div style={{ padding: '14px 20px 16px' }}>
+          <div className="stacked-bar" aria-label="KDN Tier Hit Rate Breakdown">
+            <div className="stacked-seg" style={{ width: `${l1Pct}%`, background: '#10b981' }} />
+            <div className="stacked-seg" style={{ width: `${l15Pct}%`, background: '#22d3ee' }} />
+            <div className="stacked-seg" style={{ width: `${l2Pct}%`, background: '#a78bfa' }} />
+            <div className="stacked-seg" style={{ width: `${l3Pct}%`, background: '#f59e0b' }} />
+            <div className="stacked-seg" style={{ width: `${missPct}%`, background: '#334155' }} />
+          </div>
+        </div>
+
+        <div className="waterfall-grid">
+          {tiers.map((tier) => (
+            <div key={tier.name} className="waterfall-col">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12, color: 'var(--text-secondary)' }}>
+                <span className="legend-dot" style={{ background: tier.color }} />
+                <span>{tier.name}</span>
+              </div>
+              <div className="waterfall-pct mono">{tier.pct.toFixed(1)}%</div>
+              <div className="muted-text mono" style={{ fontSize: 11 }}>
+                {formatNumber(tier.hits)} hits · {formatNumber(tier.entries)} entries
+              </div>
+              {tier.subNote && (
+                <div className="muted-text mono" style={{ fontSize: 10.5 }}>
+                  {tier.subNote}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Section 2: Clean 2-Column Split (Prefill Policy & Pin | Live KV Directory Replicas) */}
+      <div className="grid-2">
+        <section className="surface surface-pad" aria-label="Prefill-as-a-Service Policy Breakdown">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+            <h3 className="section-title">
+              <Database size={14} /> Prefill-as-a-Service &amp; OASP Pin Occupancy
+            </h3>
             <StatusBadge
-              label={`ElideSwaTail ${policyPct(dataPlane.policy_elide_swa_tail_total)}%`}
+              label={`${formatNumber(dataPlane.prefill_offloads_succeeded_total)} offloads OK`}
               tone="cyan"
               mono
             />
-            <StatusBadge
-              label={`FullLossless ${policyPct(dataPlane.policy_full_lossless_total)}%`}
-              tone="violet"
-              mono
-            />
-            <StatusBadge
-              label={`AsymmetricWan ${policyPct(dataPlane.policy_asymmetric_wan_total)}%`}
-              tone="amber"
-              mono
-            />
-          </div>
-        </div>
-
-        <div className="topology-svg-wrap">
-          <svg
-            className="topology-svg"
-            viewBox="0 0 960 226"
-            role="img"
-            aria-label="KDN Prefill-as-a-Service Flow Diagram"
-          >
-            {/* Origin 910B Box */}
-            <rect
-              x="20"
-              y="26"
-              width="225"
-              height="168"
-              rx="10"
-              fill="rgba(167, 139, 250, 0.08)"
-              stroke="rgba(167, 139, 250, 0.55)"
-            />
-            <text x="36" y="52" fill="#c4b5fd" fontSize="12" fontWeight="700" fontFamily="var(--font-mono)">
-              ORIGIN PREFILL
-            </text>
-            <text x="36" y="72" fill="#cbd5e1" fontSize="10.5" fontFamily="var(--font-mono)">
-              {originSubtitle}
-            </text>
-            <text x="36" y="96" fill="#9fb0c8" fontSize="10" fontFamily="var(--font-mono)">
-              cold prompts ≥ 8K tok
-            </text>
-            <text x="36" y="116" fill="#6ee7b7" fontSize="10.5" fontFamily="var(--font-mono)">
-              offloads: {formatNumber(dataPlane.prefill_offload_decisions_total)}
-            </text>
-            <text x="36" y="136" fill="#9fb0c8" fontSize="10" fontFamily="var(--font-mono)">
-              fallbacks: {formatNumber(dataPlane.prefill_fallbacks_colocated_total)}
-            </text>
-            <text x="36" y="164" fill="#a78bfa" fontSize="10" fontFamily="var(--font-mono)">
-              chunked prefill → LMKDN001
-            </text>
-
-            {/* Wire Compression / Transport Box */}
-            <rect
-              x="315"
-              y="26"
-              width="290"
-              height="100"
-              rx="10"
-              fill="rgba(34, 211, 238, 0.08)"
-              stroke="rgba(34, 211, 238, 0.5)"
-            />
-            <text x="331" y="50" fill="#67e8f9" fontSize="11.5" fontWeight="700" fontFamily="var(--font-mono)">
-              LMKDN-TCP-V1 WIRE PIPELINE
-            </text>
-            <text x="331" y="70" fill="#eef4fc" fontSize="10.5" fontFamily="var(--font-mono)">
-              NVFP4 / MXFP4 + Bitplane ({compressionRatio > 0 ? `${compressionRatio.toFixed(2)}×` : 'idle'})
-            </text>
-            <text x="331" y="90" fill="#6ee7b7" fontSize="10" fontFamily="var(--font-mono)">
-              wire: {formatBytes(dataPlane.kdn_wire_bytes_transferred_total)} ({transferMbps > 0 ? `${(transferMbps / 8).toFixed(0)} MB/s` : '0 Mbps idle'})
-            </text>
-            <text x="331" y="108" fill="#fcd34d" fontSize="10" fontFamily="var(--font-mono)">
-              dedup skipped: {formatNumber(dataPlane.kdn_chunks_deduplicated_total)} chunks
-            </text>
-
-            {/* L3 Origin Shield Box */}
-            <rect
-              x="315"
-              y="142"
-              width="290"
-              height="64"
-              rx="9"
-              fill={l3Shield.configured ? 'rgba(245, 158, 11, 0.08)' : 'rgba(148, 163, 184, 0.05)'}
-              stroke={l3Shield.configured ? 'rgba(245, 158, 11, 0.5)' : 'rgba(148, 163, 184, 0.35)'}
-              strokeDasharray={l3Shield.configured ? undefined : '4 3'}
-            />
-            <text x="331" y="164" fill={l3Shield.configured ? '#fcd34d' : '#cbd5e1'} fontSize="11" fontWeight="700" fontFamily="var(--font-mono)">
-              {l3Shield.configured
-                ? `L3 S3/R2 ORIGIN SHIELD (${l3Shield.bucket})`
-                : 'L3 ObjectShield: Not configured'}
-            </text>
-            <text x="331" y="184" fill="#cbd5e1" fontSize="10" fontFamily="var(--font-mono)">
-              {l3Shield.configured
-                ? `L3 warm hits: ${formatNumber(dataPlane.l3_hits_total)} · ${l3Shield.stored_gb} GiB · ${l3Shield.rtt_ms}ms WAN`
-                : '0 objects stored · L3 origin shield idle'}
-            </text>
-
-            {/* Edge Decode Box */}
-            <rect
-              x="675"
-              y="26"
-              width="265"
-              height="168"
-              rx="10"
-              fill="rgba(16, 185, 129, 0.08)"
-              stroke="rgba(16, 185, 129, 0.55)"
-            />
-            <text x="691" y="52" fill="#6ee7b7" fontSize="12" fontWeight="700" fontFamily="var(--font-mono)">
-              EDGE / COLOCATED DECODE
-            </text>
-            <text x="691" y="72" fill="#cbd5e1" fontSize="10.5" fontFamily="var(--font-mono)">
-              {edgeSubtitle}
-            </text>
-            <text x="691" y="96" fill="#67e8f9" fontSize="10.5" fontFamily="var(--font-mono)">
-              SWA-128 tail recompute: {swaRecomputeMs.toFixed(1)} ms
-            </text>
-            <text x="691" y="116" fill="#9fb0c8" fontSize="10" fontFamily="var(--font-mono)">
-              local edge decisions: {formatNumber(dataPlane.prefill_local_edge_decisions_total)}
-            </text>
-            <text x="691" y="136" fill="#fcd34d" fontSize="10" fontFamily="var(--font-mono)">
-              OASP pinned ctxs: {telemetry.l4_agent.oasp.pinned_contexts ?? telemetry.l4_agent.oasp.contexts_pinned ?? 0}
-            </text>
-            <text x="691" y="164" fill="#6ee7b7" fontSize="10" fontFamily="var(--font-mono)">
-              multi-turn decode · L1/L1.5 resident
-            </text>
-
-            {/* Connecting Arrows */}
-            <line x1="245" y1="76" x2="315" y2="76" stroke="#22d3ee" strokeWidth="2.2" />
-            <polygon points="315,76 306,71 306,81" fill="#22d3ee" />
-            <line x1="605" y1="76" x2="675" y2="76" stroke="#10b981" strokeWidth="2.2" />
-            <polygon points="675,76 666,71 666,81" fill="#10b981" />
-
-            <line x1="245" y1="168" x2="315" y2="168" stroke="#f59e0b" strokeWidth="1.6" strokeDasharray="4 3" />
-            <line x1="605" y1="168" x2="675" y2="168" stroke="#f59e0b" strokeWidth="1.6" strokeDasharray="4 3" />
-          </svg>
-        </div>
-      </div>
-
-      {/* L1 -> L1.5 -> L2 -> L3 Breakdown + OASP Pin Occupancy */}
-      <div className="grid-2">
-        <div className="panel">
-          <div className="panel-header">
-            <div>
-              <h3 className="panel-title">L1 → L1.5 → L2 → L3 Tiered Cache Hit Breakdown</h3>
-              <p className="muted-text">
-                HBM/VRAM → Host RAM → Local NVMe → Wide-Area S3/R2 Origin Shield
-              </p>
-            </div>
-            <StatusBadge label={`${overallHitPct.toFixed(1)}% Total Hit`} tone="emerald" mono />
           </div>
 
-          <div className="stacked-bar" aria-label="KDN Tier Hit Rate Breakdown">
-            <div className="stacked-seg" style={{ width: `${l1Pct}%`, background: '#10b981' }} title={`L1 HBM ${l1Pct.toFixed(1)}%`} />
-            <div className="stacked-seg" style={{ width: `${l15Pct}%`, background: '#22d3ee' }} title={`L1.5 RAM ${l15Pct.toFixed(1)}%`} />
-            <div className="stacked-seg" style={{ width: `${l2Pct}%`, background: '#a78bfa' }} title={`L2 NVMe ${l2Pct.toFixed(1)}%`} />
-            <div className="stacked-seg" style={{ width: `${l3Pct}%`, background: '#f59e0b' }} title={`L3 S3/R2 ${l3Pct.toFixed(1)}%`} />
-            <div className="stacked-seg" style={{ width: `${missPct}%`, background: '#334155' }} title={`Miss ${missPct.toFixed(1)}%`} />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {[
+              {
+                label: 'ElideSwaTailLossless',
+                count: dataPlane.policy_elide_swa_tail_total,
+                pct: Number(policyPct(dataPlane.policy_elide_swa_tail_total)),
+                color: '#22d3ee',
+              },
+              {
+                label: 'FullLossless',
+                count: dataPlane.policy_full_lossless_total,
+                pct: Number(policyPct(dataPlane.policy_full_lossless_total)),
+                color: '#a78bfa',
+              },
+              {
+                label: 'AsymmetricWan',
+                count: dataPlane.policy_asymmetric_wan_total,
+                pct: Number(policyPct(dataPlane.policy_asymmetric_wan_total)),
+                color: '#f59e0b',
+              },
+            ].map((pol) => (
+              <div key={pol.label}>
+                <div
+                  className="mono"
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    fontSize: 12,
+                    marginBottom: 4,
+                  }}
+                >
+                  <span>{pol.label}</span>
+                  <span className="muted-text">
+                    {formatNumber(pol.count)} ({pol.pct}%)
+                  </span>
+                </div>
+                <div className="meter-track">
+                  <div
+                    className="meter-fill"
+                    style={{ width: `${pol.pct}%`, background: pol.color }}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
 
           <div
             style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-              gap: 10,
-              marginTop: 14,
+              marginTop: 20,
+              paddingTop: 16,
+              borderTop: '1px solid var(--border-hairline)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 9,
             }}
           >
-            {[
-              { name: 'L1 · HBM / VRAM', pct: l1Pct, count: dataPlane.l1_hits_total, color: '#10b981' },
-              { name: 'L1.5 · Host RAM', pct: l15Pct, count: dataPlane.l15_hits_total, color: '#22d3ee' },
-              { name: 'L2 · Local NVMe', pct: l2Pct, count: dataPlane.l2_hits_total, color: '#a78bfa' },
-              { name: 'L3 · S3/R2 Shield', pct: l3Pct, count: dataPlane.l3_hits_total, color: '#f59e0b' },
-            ].map((tier) => (
-              <div
-                key={tier.name}
-                style={{
-                  padding: '9px 11px',
-                  borderRadius: 8,
-                  background: 'var(--bg-well)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                }}
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                    <span className="legend-dot" style={{ background: tier.color }} />
-                    {tier.name}
-                  </div>
-                  <div className="muted-text mono" style={{ fontSize: 11, marginTop: 2 }}>
-                    {formatNumber(tier.count)} hits
-                  </div>
-                </div>
-                <strong className="mono" style={{ fontSize: 16 }}>
-                  {tier.pct.toFixed(1)}%
-                </strong>
-              </div>
-            ))}
-          </div>
-          <div className="muted-text mono" style={{ marginTop: 10, fontSize: 11.5 }}>
-            Cold KV Misses: {formatNumber(dataPlane.kv_misses_total)} ({missPct.toFixed(1)}%) ·
-            Router KV-Directory Hits: {formatNumber(routerMetrics.total_kv_directory_hits)} ·
-            HRW Affinity Hits: {formatNumber(routerMetrics.total_hrw_affinity_hits)}
-          </div>
-        </div>
-
-        <div className="panel" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div className="panel-header" style={{ marginBottom: 0 }}>
-            <div>
-              <h3 className="panel-title">
-                <Lock size={14} /> OASP Pin Occupancy & KV Eviction Protection
-              </h3>
-              <p className="muted-text">
-                Pinned OASP contexts (<span className="mono">ctx.pin</span>) are protected from elastic eviction
-              </p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span className="section-title" style={{ fontSize: 13 }}>
+                <Lock size={13} /> OASP Pin Occupancy
+              </span>
+              <span className="mono" style={{ fontSize: 12, color: '#c4b5fd' }}>
+                {pinOccPct.toFixed(1)}% pinned ({pinnedContexts} ctx)
+              </span>
             </div>
-            <StatusBadge label={`${pinOccPct.toFixed(1)}% Pinned`} tone="violet" mono />
+            <div className="stacked-bar" aria-label="OASP Pin Occupancy Bar">
+              <div className="stacked-seg" style={{ width: `${pinOccPct}%`, background: '#a78bfa' }} />
+              <div className="stacked-seg" style={{ width: `${evictablePct}%`, background: '#22d3ee' }} />
+              <div className="stacked-seg" style={{ width: `${freeKvPct}%`, background: 'transparent' }} />
+            </div>
+            <div className="muted-text mono" style={{ fontSize: 11.5 }}>
+              Wire transferred: {formatBytes(dataPlane.kdn_wire_bytes_transferred_total)} · Dedup skipped:{' '}
+              {formatNumber(dataPlane.kdn_chunks_deduplicated_total)} chunks · Router KV hits:{' '}
+              {formatNumber(routerMetrics.total_kv_directory_hits)}
+            </div>
           </div>
+        </section>
 
-          <div className="stacked-bar" aria-label="OASP Pin Occupancy Bar">
-            <div className="stacked-seg" style={{ width: `${pinOccPct}%`, background: '#a78bfa' }} />
-            <div className="stacked-seg" style={{ width: `${evictablePct}%`, background: '#22d3ee' }} />
-            <div className="stacked-seg" style={{ width: `${freeKvPct}%`, background: '#162033' }} />
+        <section className="surface" aria-label="Live KV Directory Replicas">
+          <div className="section-header">
+            <h3 className="section-title">Live KV Directory Replicas</h3>
+            <span className="muted-text mono">{replicas.length} tracked</span>
           </div>
-
-          <div className="chip-row" style={{ justifyContent: 'space-between', fontSize: 12 }}>
-            <span className="legend-pill">
-              <span className="legend-dot" style={{ background: '#a78bfa' }} />
-              OASP Pinned <strong className="mono">{pinOccPct.toFixed(1)}%</strong>
-            </span>
-            <span className="legend-pill">
-              <span className="legend-dot" style={{ background: '#22d3ee' }} />
-              Evictable Warm <strong className="mono">{evictablePct.toFixed(1)}%</strong>
-            </span>
-            <span className="legend-pill">
-              <span className="legend-dot" style={{ background: '#334155' }} />
-              Free KV Budget <strong className="mono">{freeKvPct.toFixed(1)}%</strong>
-            </span>
-          </div>
-
-          <MultiLineChart
-            title="Origin → Edge KV Transfer Throughput"
-            subtitle="Rolling LMKDN001 stream throughput (Mbps)"
-            unit=" Mbps"
-            height={118}
-            series={[
-              {
-                id: 'kdn-mbps',
-                label: 'Transfer',
-                color: '#22d3ee',
-                values: series.map((p) => p.kdn_transfer_mbps),
-                fillOpacity: 0.2,
-              },
-            ]}
-          />
-        </div>
-      </div>
-
-      {/* Live KV Directory Replicas Table */}
-      <div className="panel">
-        <div className="panel-header">
-          <h3 className="panel-title">
-            Live KV Directory Snapshot (<span className="mono">/v1/oasp/kv/directory</span>)
-          </h3>
-          <span className="muted-text mono">{replicas.length} healthy/tracked replicas</span>
-        </div>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Replica</th>
-                <th>Node / Arch</th>
-                <th>Role</th>
-                <th>Models</th>
-                <th>KDN TCP Endpoint</th>
-                <th>L1 / L1.5 / L2 / L3 Entries</th>
-                <th>KV Epoch</th>
-                <th>Slots</th>
-              </tr>
-            </thead>
-            <tbody>
-              {replicas.length === 0 ? (
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
                 <tr>
-                  <td colSpan={8} className="muted-text" style={{ textAlign: 'center', padding: 18 }}>
-                    No KV directory replicas reported yet.
-                  </td>
+                  <th>Replica</th>
+                  <th>Role</th>
+                  <th>L1 / L1.5 / L2 / L3</th>
+                  <th>Slots</th>
                 </tr>
-              ) : (
-                replicas.map((r) => (
-                <tr key={r.replica_id}>
-                  <td className="mono" style={{ fontWeight: 600 }}>
-                    {r.replica_id}
-                  </td>
-                  <td className="mono">
-                    {r.node_id} <ArrowRight size={10} style={{ verticalAlign: 'middle' }} /> {r.arch}
-                  </td>
-                  <td>
-                    <StatusBadge
-                      label={r.role}
-                      tone={
-                        r.role === 'origin_prefill'
-                          ? 'violet'
-                          : r.role === 'edge_decode'
-                            ? 'emerald'
-                            : 'cyan'
-                      }
-                      mono
-                    />
-                  </td>
-                  <td className="mono">{r.models.join(', ')}</td>
-                  <td className="mono muted-text">{r.kdn_tcp_addr ?? 'local-in-mem'}</td>
-                  <td className="mono">
-                    {r.kv_entries} / {r.kv_ram_entries} / {r.kv_disk_entries} / {r.kv_l3_entries}
-                  </td>
-                  <td className="mono">#{r.kv_epoch}</td>
-                  <td className="mono">
-                    {r.active_slots}/{r.max_slots}
-                  </td>
-                </tr>
-              )))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {replicas.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="muted-text" style={{ textAlign: 'center', padding: 24 }}>
+                      No KV directory replicas reported yet.
+                    </td>
+                  </tr>
+                ) : (
+                  replicas.map((r) => (
+                    <tr key={r.replica_id}>
+                      <td>
+                        <div className="mono" style={{ fontWeight: 600 }}>
+                          {r.replica_id}
+                        </div>
+                        <div className="muted-text mono" style={{ fontSize: 10.5 }}>
+                          {r.node_id} <ArrowRight size={9} style={{ verticalAlign: 'middle' }} /> {r.arch} ·{' '}
+                          {r.models.join(', ')}
+                        </div>
+                      </td>
+                      <td>
+                        <StatusBadge
+                          label={r.role}
+                          tone={
+                            r.role === 'origin_prefill'
+                              ? 'violet'
+                              : r.role === 'edge_decode'
+                                ? 'emerald'
+                                : 'cyan'
+                          }
+                          mono
+                        />
+                      </td>
+                      <td className="mono" style={{ fontSize: 12 }}>
+                        {r.kv_entries} / {r.kv_ram_entries} / {r.kv_disk_entries} / {r.kv_l3_entries}
+                      </td>
+                      <td className="mono">
+                        {r.active_slots}/{r.max_slots}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
-    </div>
+    </>
   );
 };
